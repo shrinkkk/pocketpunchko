@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PocketPunch</string>
-    <string name="test_tone_hint">Tap anywhere for a test tone</string>
 </resources>
