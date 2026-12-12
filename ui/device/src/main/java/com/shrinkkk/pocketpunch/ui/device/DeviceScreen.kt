@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,11 +74,13 @@ fun DeviceScreen(
             .safeDrawingPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        val boardWidth = min(maxWidth, maxHeight * BOARD_ASPECT)
+        // Width-limited on most phones; tall phones get a taller board, with the extra
+        // height going to the key grid, rather than empty bands above and below.
+        val boardWidth = min(maxWidth, maxHeight * WIDEST_ASPECT)
+        val boardHeight = min(maxHeight * HEIGHT_USE, boardWidth / TALLEST_ASPECT)
         Column(
             Modifier
-                .width(boardWidth)
-                .aspectRatio(BOARD_ASPECT)
+                .size(boardWidth, boardHeight)
                 .clip(RoundedCornerShape(boardWidth * BOARD_CORNER))
                 .background(DeviceColors.Board)
                 .padding(boardWidth * BOARD_PADDING),
@@ -94,7 +97,9 @@ fun DeviceScreen(
 }
 
 private const val BLINK_PERIOD_MS = 500
-private const val BOARD_ASPECT = 0.6f
+private const val WIDEST_ASPECT = 0.6f
+private const val TALLEST_ASPECT = 0.46f
+private const val HEIGHT_USE = 0.97f
 private const val BOARD_CORNER = 0.04f
 private const val BOARD_PADDING = 0.04f
 private const val WORDMARK_HEIGHT = 0.1f
