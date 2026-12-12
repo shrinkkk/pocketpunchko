@@ -22,6 +22,13 @@ void OboeOutput::stop() {
     closeLocked();
 }
 
+double OboeOutput::latencyMillis() {
+    std::lock_guard lock(mutex_);
+    if (!stream_) return -1.0;
+    const auto latency = stream_->calculateLatencyMillis();
+    return latency ? latency.value() : -1.0;
+}
+
 oboe::DataCallbackResult OboeOutput::onAudioReady(oboe::AudioStream* /*stream*/, void* audioData,
                                                   int32_t numFrames) {
     engine_.render(static_cast<float*>(audioData), numFrames);

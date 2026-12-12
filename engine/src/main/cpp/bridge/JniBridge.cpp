@@ -1,5 +1,7 @@
 #include <jni.h>
 
+#include <memory>
+
 #include "core/Engine.h"
 #include "platform/OboeOutput.h"
 
@@ -8,6 +10,7 @@ namespace {
 /** Everything one Kotlin AudioEngine owns on the native side. */
 struct NativeEngine {
     pocketpunch::Engine engine;
+    // Declared after engine so it is destroyed first: the stream stops before the engine goes.
     pocketpunch::OboeOutput output{engine};
 };
 
@@ -37,10 +40,37 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeStop(JNIEnv*, jobject, jl
     fromHandle(handle)->output.stop();
 }
 
-JNIEXPORT void JNICALL
-Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativePlayTestTone(JNIEnv*, jobject,
-                                                                     jlong handle) {
-    fromHandle(handle)->engine.playTestTone();
+JNIEXPORT jdouble JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeOutputLatencyMillis(JNIEnv*, jobject,
+                                                                            jlong handle) {
+    return fromHandle(handle)->output.latencyMillis();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeLoadSample(JNIEnv* env, jobject,
+                                                                   jlong handle, jint slot,
+                                                                   jfloatArray frames,
+                                                                   jint sampleRate) {
+    const jsize count = env->GetArrayLength(frames);
+    auto sample = std::make_unique<pocketpunch::Sample>();
+    sample->sampleRate = sampleRate;
+    sample->frames.resize(static_cast<size_t>(count));
+    env->GetFloatArrayRegion(frames, 0, count, sample->frames.data());
+    return fromHandle(handle)->engine.setSample(slot, std::move(sample)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeTrigger(JNIEnv*, jobject, jlong handle,
+                                                                jint slot, jint startFrame,
+                                                                jint lengthFrames, jfloat semitones,
+                                                                jfloat gain) {
+    pocketpunch::TriggerParams params;
+    params.slot = slot;
+    params.startFrame = startFrame;
+    params.lengthFrames = lengthFrames;
+    params.semitones = semitones;
+    params.gain = gain;
+    return fromHandle(handle)->engine.trigger(params) ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

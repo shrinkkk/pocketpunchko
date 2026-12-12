@@ -9,7 +9,8 @@ find_package(oboe REQUIRED CONFIG)
 # Portable engine: plain C++ with no Android dependencies.
 add_library(pocketpunch_core STATIC
     core/Engine.cpp
-    dsp/TestTone.cpp
+    dsp/Voice.cpp
+    dsp/VoicePool.cpp
 )
 target_include_directories(pocketpunch_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(pocketpunch_core PRIVATE -Wall -Wextra -fno-exceptions)

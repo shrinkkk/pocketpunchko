@@ -17,6 +17,8 @@ public:
 
     bool start();
     void stop();
+    /** Estimated time from render() to the speaker, or -1 if unknown. */
+    double latencyMillis();
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* stream, void* audioData,
                                           int32_t numFrames) override;
