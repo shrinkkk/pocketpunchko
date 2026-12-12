@@ -1,0 +1,41 @@
+# Central dependency catalog.
+# Build-tool versions match those already building on this PC (Daybloom, Dec 2026).
+# Libraries are added in the phase that first needs them.
+
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+
+compileSdk = "37"
+compileSdkMinor = "2"
+targetSdk = "36"
+minSdk = "31"
+
+androidxCore = "1.19.1"
+androidxActivity = "1.13.0"
+androidxLifecycle = "2.11.1"
+composeBom = "2026.11.01"
+# Oboe 1.9.3 is a known-good release; check for a newer one when touching audio code.
+oboe = "1.9.3"
+
+junit = "4.13.2"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "androidxCore" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "androidxActivity" }
+androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "androidxLifecycle" }
+
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
+androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+
+oboe = { group = "com.google.oboe", name = "oboe", version.ref = "oboe" }
+
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
