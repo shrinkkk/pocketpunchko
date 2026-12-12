@@ -8,7 +8,7 @@ class SegmentGlyphsTest {
     /** Every code the device shows, from the guide and the tutorial video. */
     private val deviceCodes = listOf(
         "Ptc", "vol", "LPF", "noF", "HPF", "tri", "Edt", "tr2", "tr3", "tr4", "tr6", "tr8", "L F",
-        "CLr", "CPY", "dEL", "CLP", "bAt", "P01", "906", "1216", "----",
+        "CLr", "CPY", "dEL", "CLP", "bAt", "P01", "906", "1002", "1216", "----", "rES", "rEC", "ton", "FLt", "F12",
     )
 
     @Test

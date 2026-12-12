@@ -40,6 +40,7 @@ internal object SegmentGlyphs {
         'o' to (C or D or E or G),
         'P' to (A or B or E or F or G),
         'r' to (E or G),
+        'S' to (A or F or G or C or D),
         't' to (D or E or F or G),
         'U' to (B or C or D or E or F),
         'u' to (C or D or E),
