@@ -6,12 +6,14 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.lifecycleScope
 import com.shrinkkk.pocketpunch.adapters.AndroidBatteryGauge
-import com.shrinkkk.pocketpunch.adapters.EngineSoundOutput
+import com.shrinkkk.pocketpunch.adapters.EngineAudioPort
 import com.shrinkkk.pocketpunch.device.DeviceController
 import com.shrinkkk.pocketpunch.device.DeviceUiState
 import com.shrinkkk.pocketpunch.engine.AudioEngine
@@ -26,7 +28,7 @@ class MainActivity : ComponentActivity() {
     private val audioEngine = AudioEngine()
     private var uiState by mutableStateOf(DeviceUiState())
     private val controller = DeviceController(
-        output = EngineSoundOutput(audioEngine),
+        audio = EngineAudioPort(audioEngine),
         battery = AndroidBatteryGauge(this),
         onChange = { uiState = it },
     )
@@ -38,6 +40,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         uiState = controller.uiState
         setContent {
+            // Follow the sequencer's playhead once per frame.
+            LaunchedEffect(Unit) {
+                while (true) withFrameNanos { controller.tick() }
+            }
             DeviceScreen(
                 state = uiState,
                 onKeyDown = controller::keyDown,
