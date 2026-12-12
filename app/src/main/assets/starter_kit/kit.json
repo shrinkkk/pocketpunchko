@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "sampleRate": 48000,
+  "slots": [
+    {
+      "slot": 1,
+      "kind": "melodic",
+      "name": "keys",
+      "file": "slot01.wav",
+      "rootMidiNote": 60
+    },
+    {
+      "slot": 2,
+      "kind": "melodic",
+      "name": "bass",
+      "file": "slot02.wav",
+      "rootMidiNote": 36
+    },
+    {
+      "slot": 3,
+      "kind": "melodic",
+      "name": "pluck",
+      "file": "slot03.wav",
+      "rootMidiNote": 60
+    },
+    {
+      "slot": 4,
+      "kind": "melodic",
+      "name": "chord",
+      "file": "slot04.wav",
+      "rootMidiNote": 48
+    },
+    {
+      "slot": 9,
+      "kind": "drum",
+      "file": "slot09.wav",
+      "slices": [
+        {
+          "name": "kick",
+          "start": 0,
+          "length": 16800
+        },
+        {
+          "name": "snare",
+          "start": 16800,
+          "length": 12000
+        },
+        {
+          "name": "clap",
+          "start": 28800,
+          "length": 14400
+        },
+        {
+          "name": "closed hat",
+          "start": 43200,
+          "length": 4320
+        },
+        {
+          "name": "open hat",
+          "start": 47520,
+          "length": 14400
+        },
+        {
+          "name": "low tom",
+          "start": 61920,
+          "length": 14400
+        },
+        {
+          "name": "mid tom",
+          "start": 76320,
+          "length": 14400
+        },
+        {
+          "name": "high tom",
+          "start": 90720,
+          "length": 14400
+        },
+        {
+          "name": "rim",
+          "start": 105120,
+          "length": 2880
+        },
+        {
+          "name": "cowbell",
+          "start": 108000,
+          "length": 12000
+        },
+        {
+          "name": "shaker",
+          "start": 120000,
+          "length": 5760
+        },
+        {
+          "name": "crash",
+          "start": 125760,
+          "length": 28800
+        },
+        {
+          "name": "short kick",
+          "start": 154560,
+          "length": 8640
+        },
+        {
+          "name": "tight snare",
+          "start": 163200,
+          "length": 7200
+        },
+        {
+          "name": "tambourine",
+          "start": 170400,
+          "length": 7200
+        },
+        {
+          "name": "zap",
+          "start": 177600,
+          "length": 8640
+        }
+      ]
+    },
+    {
+      "slot": 10,
+      "kind": "drum",
+      "file": "slot10.wav",
+      "slices": [
+        {
+          "name": "long kick",
+          "start": 0,
+          "length": 28800
+        },
+        {
+          "name": "boom snare",
+          "start": 28800,
+          "length": 14400
+        },
+        {
+          "name": "wide clap",
+          "start": 43200,
+          "length": 16800
+        },
+        {
+          "name": "closed hat",
+          "start": 60000,
+          "length": 3360
+        },
+        {
+          "name": "open hat",
+          "start": 63360,
+          "length": 16800
+        },
+        {
+          "name": "low conga",
+          "start": 80160,
+          "length": 10560
+        },
+        {
+          "name": "high conga",
+          "start": 90720,
+          "length": 10560
+        },
+        {
+          "name": "clave",
+          "start": 101280,
+          "length": 3840
+        },
+        {
+          "name": "maracas",
+          "start": 105120,
+          "length": 3840
+        },
+        {
+          "name": "cowbell",
+          "start": 108960,
+          "length": 12000
+        },
+        {
+          "name": "sub kick",
+          "start": 120960,
+          "length": 19200
+        },
+        {
+          "name": "rim",
+          "start": 140160,
+          "length": 2880
+        },
+        {
+          "name": "low tom",
+          "start": 143040,
+          "length": 19200
+        },
+        {
+          "name": "high tom",
+          "start": 162240,
+          "length": 16800
+        },
+        {
+          "name": "ride",
+          "start": 179040,
+          "length": 24000
+        },
+        {
+          "name": "snap",
+          "start": 203040,
+          "length": 3360
+        }
+      ]
+    },
+    {
+      "slot": 11,
+      "kind": "drum",
+      "file": "slot11.wav",
+      "slices": [
+        {
+          "name": "dusty kick",
+          "start": 0,
+          "length": 14400
+        },
+        {
+          "name": "dusty snare",
+          "start": 14400,
+          "length": 10560
+        },
+        {
+          "name": "rim knock",
+          "start": 24960,
+          "length": 2880
+        },
+        {
+          "name": "closed hat",
+          "start": 27840,
+          "length": 3840
+        },
+        {
+          "name": "open hat",
+          "start": 31680,
+          "length": 12000
+        },
+        {
+          "name": "soft kick",
+          "start": 43680,
+          "length": 12000
+        },
+        {
+          "name": "brush",
+          "start": 55680,
+          "length": 8640
+        },
+        {
+          "name": "clap",
+          "start": 64320,
+          "length": 12000
+        },
+        {
+          "name": "low tom",
+          "start": 76320,
+          "length": 12000
+        },
+        {
+          "name": "high tom",
+          "start": 88320,
+          "length": 10560
+        },
+        {
+          "name": "cowbell",
+          "start": 98880,
+          "length": 9600
+        },
+        {
+          "name": "vinyl tick",
+          "start": 108480,
+          "length": 1920
+        },
+        {
+          "name": "thud",
+          "start": 110400,
+          "length": 9600
+        },
+        {
+          "name": "ghost snare",
+          "start": 120000,
+          "length": 5760
+        },
+        {
+          "name": "shaker",
+          "start": 125760,
+          "length": 4800
+        },
+        {
+          "name": "knock",
+          "start": 130560,
+          "length": 5760
+        }
+      ]
+    },
+    {
+      "slot": 12,
+      "kind": "drum",
+      "file": "slot12.wav",
+      "slices": [
+        {
+          "name": "blip low",
+          "start": 0,
+          "length": 3840
+        },
+        {
+          "name": "blip mid",
+          "start": 3840,
+          "length": 3840
+        },
+        {
+          "name": "blip high",
+          "start": 7680,
+          "length": 3840
+        },
+        {
+          "name": "zap down",
+          "start": 11520,
+          "length": 7200
+        },
+        {
+          "name": "zap up",
+          "start": 18720,
+          "length": 5760
+        },
+        {
+          "name": "fm bell",
+          "start": 24480,
+          "length": 14400
+        },
+        {
+          "name": "fm wood",
+          "start": 38880,
+          "length": 9600
+        },
+        {
+          "name": "fm metal",
+          "start": 48480,
+          "length": 9600
+        },
+        {
+          "name": "noise hit",
+          "start": 58080,
+          "length": 4800
+        },
+        {
+          "name": "crush kick",
+          "start": 62880,
+          "length": 12000
+        },
+        {
+          "name": "crush snare",
+          "start": 74880,
+          "length": 8640
+        },
+        {
+          "name": "tick",
+          "start": 83520,
+          "length": 1440
+        },
+        {
+          "name": "buzz",
+          "start": 84960,
+          "length": 7200
+        },
+        {
+          "name": "laser",
+          "start": 92160,
+          "length": 12000
+        },
+        {
+          "name": "hat burst",
+          "start": 104160,
+          "length": 2880
+        },
+        {
+          "name": "drop",
+          "start": 107040,
+          "length": 14400
+        }
+      ]
+    }
+  ]
+}
