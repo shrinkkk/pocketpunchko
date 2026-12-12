@@ -23,3 +23,5 @@ dependencyResolutionManagement {
 rootProject.name = "PocketPunchKO"
 include(":app")
 include(":engine")
+include(":core:device")
+include(":ui:device")
