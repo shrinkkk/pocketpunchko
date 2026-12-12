@@ -8,8 +8,8 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,9 +56,11 @@ internal fun DeviceKeyView(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
+            // Fills its cell (a generous touch area); the key itself is drawn as a
+            // circle sized to the cell's shorter side, so neighbours never overlap.
             Modifier
                 .weight(1f)
-                .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                .fillMaxWidth()
                 .pointerInput(spec.key) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
