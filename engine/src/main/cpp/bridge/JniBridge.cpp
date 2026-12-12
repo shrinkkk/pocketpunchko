@@ -1,6 +1,7 @@
 #include <jni.h>
 
 #include <memory>
+#include <vector>
 
 #include "core/Engine.h"
 #include "platform/OboeOutput.h"
@@ -63,14 +64,80 @@ JNIEXPORT jboolean JNICALL
 Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeTrigger(JNIEnv*, jobject, jlong handle,
                                                                 jint slot, jint startFrame,
                                                                 jint lengthFrames, jfloat semitones,
-                                                                jfloat gain) {
+                                                                jfloat gain, jfloat filter,
+                                                                jfloat resonance) {
     pocketpunch::TriggerParams params;
     params.slot = slot;
     params.startFrame = startFrame;
     params.lengthFrames = lengthFrames;
     params.semitones = semitones;
     params.gain = gain;
+    params.filter = filter;
+    params.resonance = resonance;
     return fromHandle(handle)->engine.trigger(params) ? JNI_TRUE : JNI_FALSE;
+}
+
+/**
+ * Builds a pattern from parallel arrays, one entry per note. Notes beyond a
+ * step's four voices, or with an invalid step or slot, are dropped.
+ */
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
+    JNIEnv* env, jobject, jlong handle, jintArray steps, jintArray slots, jintArray starts,
+    jintArray lengths, jfloatArray semitones, jfloatArray gains, jfloatArray filters,
+    jfloatArray resonances) {
+    const jsize count = env->GetArrayLength(steps);
+    std::vector<jint> step(count), slot(count), start(count), length(count);
+    std::vector<jfloat> pitch(count), gain(count), filter(count), resonance(count);
+    env->GetIntArrayRegion(steps, 0, count, step.data());
+    env->GetIntArrayRegion(slots, 0, count, slot.data());
+    env->GetIntArrayRegion(starts, 0, count, start.data());
+    env->GetIntArrayRegion(lengths, 0, count, length.data());
+    env->GetFloatArrayRegion(semitones, 0, count, pitch.data());
+    env->GetFloatArrayRegion(gains, 0, count, gain.data());
+    env->GetFloatArrayRegion(filters, 0, count, filter.data());
+    env->GetFloatArrayRegion(resonances, 0, count, resonance.data());
+
+    auto pattern = std::make_unique<pocketpunch::PatternData>();
+    for (jsize i = 0; i < count; ++i) {
+        if (step[i] < 0 || step[i] >= pocketpunch::kStepCount) continue;
+        if (slot[i] < 0 || slot[i] >= pocketpunch::Engine::kSlotCount) continue;
+        auto& notes = pattern->steps[static_cast<size_t>(step[i])];
+        if (notes.count >= pocketpunch::kMaxNotesPerStep) continue;
+        auto& note = notes.notes[static_cast<size_t>(notes.count++)];
+        note.slot = slot[i];
+        note.startFrame = start[i];
+        note.lengthFrames = length[i];
+        note.semitones = pitch[i];
+        note.gain = gain[i];
+        note.filter = filter[i];
+        note.resonance = resonance[i];
+    }
+    return fromHandle(handle)->engine.setPattern(std::move(pattern)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPlaying(JNIEnv*, jobject, jlong handle,
+                                                                   jboolean playing) {
+    return fromHandle(handle)->engine.setPlaying(playing == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetTempo(JNIEnv*, jobject, jlong handle,
+                                                                 jfloat bpm) {
+    return fromHandle(handle)->engine.setTempo(bpm) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetSwing(JNIEnv*, jobject, jlong handle,
+                                                                 jfloat amount) {
+    return fromHandle(handle)->engine.setSwing(amount) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativePlayingStep(JNIEnv*, jobject,
+                                                                    jlong handle) {
+    return fromHandle(handle)->engine.playingStep();
 }
 
 }  // extern "C"

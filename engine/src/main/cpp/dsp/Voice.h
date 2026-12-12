@@ -4,6 +4,7 @@
 
 #include "core/Command.h"
 #include "core/Sample.h"
+#include "dsp/StateVariableFilter.h"
 
 namespace pocketpunch {
 
@@ -27,6 +28,7 @@ public:
 private:
     float frameAt(int32_t index) const;
 
+    StateVariableFilter filter_;
     const Sample* sample_ = nullptr;
     double position_ = 0.0;
     double step_ = 1.0;

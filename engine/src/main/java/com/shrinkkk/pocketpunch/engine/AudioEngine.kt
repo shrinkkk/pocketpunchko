@@ -21,7 +21,8 @@ class AudioEngine : AutoCloseable {
 
     /**
      * Plays part of [slot]'s sample. A slot sounds one note at a time; at most
-     * four slots sound together.
+     * four slots sound together. [filter] and [resonance] are knob positions 0..1:
+     * filter below 0.45 is low-pass, above 0.55 high-pass, between is off.
      */
     fun trigger(
         slot: Int,
@@ -29,7 +30,34 @@ class AudioEngine : AutoCloseable {
         lengthFrames: Int = TO_END,
         semitones: Float = 0f,
         gain: Float = 1f,
-    ): Boolean = nativeTrigger(requireHandle(), slot, startFrame, lengthFrames, semitones, gain)
+        filter: Float = FILTER_OFF,
+        resonance: Float = 0f,
+    ): Boolean =
+        nativeTrigger(requireHandle(), slot, startFrame, lengthFrames, semitones, gain, filter, resonance)
+
+    /** Replaces the pattern the sequencer plays; takes effect from the next step. */
+    fun setPattern(notes: List<SequencedNote>): Boolean = nativeSetPattern(
+        requireHandle(),
+        IntArray(notes.size) { notes[it].step },
+        IntArray(notes.size) { notes[it].slot },
+        IntArray(notes.size) { notes[it].startFrame },
+        IntArray(notes.size) { notes[it].lengthFrames },
+        FloatArray(notes.size) { notes[it].semitones },
+        FloatArray(notes.size) { notes[it].gain },
+        FloatArray(notes.size) { notes[it].filter },
+        FloatArray(notes.size) { notes[it].resonance },
+    )
+
+    /** Starting always begins at step 1. */
+    fun setPlaying(playing: Boolean): Boolean = nativeSetPlaying(requireHandle(), playing)
+
+    fun setTempo(bpm: Float): Boolean = nativeSetTempo(requireHandle(), bpm)
+
+    /** 0 is straight, 1 is the strongest shuffle. */
+    fun setSwing(amount: Float): Boolean = nativeSetSwing(requireHandle(), amount)
+
+    /** The step now playing (0..15), or -1 when stopped. Cheap enough to call every frame. */
+    fun playingStep(): Int = nativePlayingStep(requireHandle())
 
     /** Estimated delay from the engine to the speaker, or a negative value if unknown. */
     fun outputLatencyMillis(): Double = nativeOutputLatencyMillis(requireHandle())
@@ -65,13 +93,38 @@ class AudioEngine : AutoCloseable {
         lengthFrames: Int,
         semitones: Float,
         gain: Float,
+        filter: Float,
+        resonance: Float,
     ): Boolean
+
+    private external fun nativeSetPattern(
+        handle: Long,
+        steps: IntArray,
+        slots: IntArray,
+        starts: IntArray,
+        lengths: IntArray,
+        semitones: FloatArray,
+        gains: FloatArray,
+        filters: FloatArray,
+        resonances: FloatArray,
+    ): Boolean
+
+    private external fun nativeSetPlaying(handle: Long, playing: Boolean): Boolean
+
+    private external fun nativeSetTempo(handle: Long, bpm: Float): Boolean
+
+    private external fun nativeSetSwing(handle: Long, amount: Float): Boolean
+
+    private external fun nativePlayingStep(handle: Long): Int
 
     companion object {
         const val SLOT_COUNT = 16
 
         /** Pass as `lengthFrames` to play to the end of the sample. */
         const val TO_END = -1
+
+        /** Filter knob position at which no filtering happens. */
+        const val FILTER_OFF = 0.5f
 
         private const val NO_HANDLE = 0L
 

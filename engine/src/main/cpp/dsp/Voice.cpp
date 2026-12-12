@@ -44,6 +44,8 @@ void Voice::start(const Sample& sample, const TriggerParams& params, int32_t out
     releasing_ = false;
     fadeInDone_ = 0;
     fadeInFrames_ = framesFor(kFadeInSeconds, outputRate);
+    filter_.configure(params.filter, params.resonance, outputRate);
+    filter_.reset();
     releaseFrames_ = framesFor(kReleaseSeconds, outputRate);
 }
 
@@ -65,8 +67,9 @@ void Voice::renderAdd(float* out, int32_t frames) {
         }
         const auto index = static_cast<int32_t>(position_);
         const auto fraction = static_cast<float>(position_ - index);
-        const float value = hermite(frameAt(index - 1), frameAt(index), frameAt(index + 1),
-                                    frameAt(index + 2), fraction);
+        const float value = filter_.process(hermite(frameAt(index - 1), frameAt(index),
+                                                    frameAt(index + 1), frameAt(index + 2),
+                                                    fraction));
 
         float envelope = 1.0f;
         if (fadeInDone_ < fadeInFrames_) {
