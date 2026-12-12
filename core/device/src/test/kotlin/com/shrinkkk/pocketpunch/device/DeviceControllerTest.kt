@@ -12,15 +12,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.shrinkkk.pocketpunch.model.Sound as SlotSound
 
-class DeviceControllerTest {
-    private data class Played(val slot: Int, val start: Int, val length: Int, val semitones: Float, val gain: Float)
+private data class Played(val slot: Int, val start: Int, val length: Int, val semitones: Float, val gain: Float)
 
-    private val played = mutableListOf<Played>()
-    private val controller = DeviceController(
-        output = { slot, start, length, semitones, gain -> played += Played(slot, start, length, semitones, gain) },
-        battery = { 87 },
-        onChange = {},
-    ).apply {
+/** Records what the controller asks of the engine. */
+private class FakeAudio : AudioPort {
+    val played = mutableListOf<Played>()
+    var pattern: List<ScheduledNote> = emptyList()
+    var playing = false
+    var tempo = 0f
+    var swing = 0f
+    var step = -1
+
+    override fun play(slot: Int, playback: Playback) {
+        played += Played(slot, playback.start, playback.length, playback.semitones, playback.gain)
+    }
+
+    override fun setPattern(notes: List<ScheduledNote>) {
+        pattern = notes
+    }
+
+    override fun setPlaying(playing: Boolean) {
+        this.playing = playing
+    }
+
+    override fun setTempo(bpm: Float) {
+        tempo = bpm
+    }
+
+    override fun setSwing(amount: Float) {
+        swing = amount
+    }
+
+    override fun playingStep(): Int = step
+}
+
+class DeviceControllerTest {
+    private val audio = FakeAudio()
+    private val played get() = audio.played
+    private val controller = DeviceController(audio = audio, battery = { 87 }, onChange = {}).apply {
         loadSounds(mapOf(1 to MELODIC, 9 to DRUM))
     }
 
@@ -225,6 +254,115 @@ class DeviceControllerTest {
         assertEquals("Edt", readout)
         tap(Write)
         assertFalse(state.lcd.writeMode)
+    }
+
+    // Sequencer
+
+    @Test
+    fun writeModeEntersTheLastPlayedSoundOnSteps() {
+        selectSlot(9)
+        tap(NumberKey(3))
+        tap(Write)
+        tap(NumberKey(1))
+        tap(NumberKey(5))
+        assertEquals(listOf(0, 4), audio.pattern.map { it.step })
+        assertTrue(audio.pattern.all { it.slot == 9 && it.playback.start == 200 })
+    }
+
+    @Test
+    fun writeModeKeysDoNotPlaySounds() {
+        tap(Write)
+        val before = played.size
+        tap(NumberKey(2))
+        assertEquals(before, played.size)
+    }
+
+    @Test
+    fun pressingALitStepRemovesIt() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1))
+        tap(NumberKey(1))
+        assertTrue(audio.pattern.isEmpty())
+    }
+
+    @Test
+    fun soundsFromDifferentSlotsStackOnAStep() {
+        tap(Write)
+        selectSlot(1)
+        tap(NumberKey(1))
+        selectSlot(9)
+        tap(NumberKey(1))
+        assertEquals(listOf(1, 9), audio.pattern.map { it.slot })
+    }
+
+    @Test
+    fun stepsKeepTheKnobSettingsTheyWereEnteredWith() {
+        selectSlot(1)
+        controller.knobTurned(Knob.A, 1f) // pitch +12
+        tap(Write)
+        tap(NumberKey(1))
+        tap(Write)
+        controller.knobTurned(Knob.A, 0.5f) // back to centre for later notes
+        assertEquals(12f, audio.pattern.single().playback.semitones)
+    }
+
+    @Test
+    fun writeModeLightsTheStepsOfTheSelectedSound() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(3))
+        assertEquals(LedState.On, state.ledFor(NumberKey(3)))
+        assertEquals(LedState.Off, state.ledFor(NumberKey(4)))
+    }
+
+    @Test
+    fun playStartsAndStopsTheSequencer() {
+        tap(FunctionKey.Play)
+        assertTrue(audio.playing)
+        assertTrue(state.lcd.playing)
+        tap(FunctionKey.Play)
+        assertFalse(audio.playing)
+    }
+
+    @Test
+    fun playheadIsShownOnKeysAndScreen() {
+        tap(FunctionKey.Play)
+        audio.step = 3
+        controller.tick()
+        assertEquals(LedState.On, state.ledFor(NumberKey(4)))
+        assertEquals(3, state.lcd.stepMarker)
+    }
+
+    @Test
+    fun playheadDarkensALitStepInWriteMode() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(4))
+        audio.step = 3
+        controller.tick()
+        assertEquals(LedState.Off, state.ledFor(NumberKey(4)))
+    }
+
+    @Test
+    fun tempoAndSwingReachTheSequencer() {
+        assertEquals(120f, audio.tempo)
+        tap(Bpm)
+        assertEquals(140f, audio.tempo)
+        withHeld(Bpm) { controller.knobTurned(Knob.A, 0.4f) }
+        assertEquals(0.4f, audio.swing)
+    }
+
+    @Test
+    fun trimFollowsIntoThePattern() {
+        selectSlot(1)
+        tap(Write)
+        tap(NumberKey(1))
+        tap(Write)
+        tap(Fx)
+        tap(Fx)
+        controller.knobTurned(Knob.A, 0.5f)
+        assertEquals(500, audio.pattern.single().playback.start)
     }
 
     private companion object {

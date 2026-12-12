@@ -30,6 +30,8 @@ import com.shrinkkk.pocketpunch.device.input.DeviceAction.StepRetrigger
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.StopRecording
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.ToggleWrite
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.TogglePlay
+import com.shrinkkk.pocketpunch.model.Note
+import com.shrinkkk.pocketpunch.model.Pattern
 import com.shrinkkk.pocketpunch.model.SlotKind
 import com.shrinkkk.pocketpunch.model.Slots
 import com.shrinkkk.pocketpunch.model.Sound
@@ -37,14 +39,15 @@ import com.shrinkkk.pocketpunch.model.SoundParams
 import kotlin.math.roundToInt
 
 /**
- * The device's behaviour: takes key and knob events, plays sounds through
- * [output], and publishes what the screen and LEDs show through [onChange].
+ * The device's behaviour: takes key and knob events, drives the engine through
+ * [audio], and publishes what the screen and LEDs show through [onChange].
+ * Call [tick] once per screen frame so the playhead can be shown.
  *
- * Actions that later phases implement (sequencer, sampling, effects, copying)
+ * Actions that later phases implement (sampling, effects, copying, chains)
  * already show their code on the screen but don't change anything yet.
  */
 class DeviceController(
-    private val output: SoundOutput,
+    private val audio: AudioPort,
     private val battery: BatteryGauge,
     private val onChange: (DeviceUiState) -> Unit,
 ) {
@@ -65,6 +68,9 @@ class DeviceController(
     private var bar: LcdBar = LcdBar.Hidden
     private var pulse = 0
     private var batteryPending = false
+    private val patterns = MutableList(Pattern.COUNT) { Pattern() }
+    private var playStep = -1
+    private var patternDirty = true
 
     var uiState: DeviceUiState = render()
         private set
@@ -72,8 +78,20 @@ class DeviceController(
     /** Replaces every slot's sound; keys are slots 1–16. */
     fun loadSounds(loaded: Map<Int, Sound>) {
         sounds = loaded
+        patternDirty = true
+        audio.setTempo(bpm.toFloat())
+        audio.setSwing(swing)
         showSelected()
         publish()
+    }
+
+    /** Follows the engine's playhead; cheap when nothing changed. */
+    fun tick() {
+        val step = audio.playingStep()
+        if (step != playStep) {
+            playStep = step
+            publish()
+        }
     }
 
     fun keyDown(key: DeviceKey) {
@@ -101,7 +119,7 @@ class DeviceController(
 
     private fun handle(action: DeviceAction) {
         when (action) {
-            is NumberPressed -> if (!writeMode) play(selectedSlot, action.number) // write mode: phase 6
+            is NumberPressed -> if (writeMode) toggleStep(action.number - 1) else play(selectedSlot, action.number)
             is NumberReleased -> Unit
             is SelectSound -> selectSound(action.slot)
             is KnobTurned -> turnKnob(action.knob, action.value)
@@ -114,14 +132,17 @@ class DeviceController(
             NextTempoPreset -> nextTempo()
             is SetSwing -> {
                 swing = action.value
+                audio.setSwing(swing)
                 show("${(swing * PERCENT).roundToInt()}", LcdBar.FromLeft(swing))
             }
             is SetTempo -> {
                 bpm = (MIN_BPM + action.value * (MAX_BPM - MIN_BPM)).roundToInt()
+                audio.setTempo(bpm.toFloat())
                 show("$bpm")
             }
             is SetVolume -> {
                 masterVolume = action.level
+                patternDirty = true
                 show("${action.level}", LcdBar.FromLeft(action.level.toFloat() / Slots.KEYS))
             }
             ShowBattery -> {
@@ -130,7 +151,9 @@ class DeviceController(
             }
 
             TogglePlay -> {
-                playing = !playing // the sequencer arrives in phase 6
+                playing = !playing
+                audio.setPlaying(playing)
+                if (!playing) playStep = -1
                 show(patternCode(pattern))
             }
             ToggleWrite -> {
@@ -141,6 +164,7 @@ class DeviceController(
             is PatternPicked -> show(patternCode(action.pattern))
             is SelectPatterns -> {
                 pattern = action.patterns.first() // chains play in phase 9
+                patternDirty = true
                 show(patternCode(pattern))
             }
 
@@ -169,12 +193,24 @@ class DeviceController(
         val sound = sounds[slot]
         if (sound != null) {
             lastKey[slot] = key
-            val playback = Playback.of(slot, key, sound, masterVolume)
-            output.play(slot, playback.start, playback.length, playback.semitones, playback.gain)
+            audio.play(slot, Playback.of(slot, key, sound, sound.params, masterVolume))
             pulse++
         }
         show(soundCode(slot, key))
     }
+
+    /**
+     * Write mode: the step gets the last sound played, with its current tone and
+     * filter settings. Pressing a step that already plays this sound removes it.
+     */
+    private fun toggleStep(index: Int) {
+        val slot = selectedSlot
+        val sound = sounds[slot] ?: return
+        patterns[pattern - 1] = currentPattern().toggle(index, Note.of(slot, lastKey[slot], sound.params))
+        patternDirty = true
+    }
+
+    private fun currentPattern(): Pattern = patterns[pattern - 1]
 
     private fun turnKnob(knob: Knob, value: Float) {
         when (page) {
@@ -217,6 +253,7 @@ class DeviceController(
             SlotKind.Drum -> sound.withTrimmedSlice(lastKey[slot] - 1, knob, value)
         }
         sounds = sounds + (slot to trimmed)
+        patternDirty = true // trim isn't stored in notes, so the pattern follows it
         if (knob == Knob.A) play(slot, lastKey[slot]) // hear where the sound now starts
         show(KnobPage.Trim.code, trimBar(trimmed, lastKey[slot] - 1))
     }
@@ -270,6 +307,10 @@ class DeviceController(
     }
 
     private fun publish() {
+        if (patternDirty) {
+            patternDirty = false
+            audio.setPattern(PatternCompiler.compile(currentPattern(), sounds, masterVolume))
+        }
         uiState = render()
         onChange(uiState)
     }
@@ -282,6 +323,7 @@ class DeviceController(
             writeMode = writeMode,
             pageIcon = page.icon,
             bar = bar,
+            stepMarker = playStep.takeIf { it >= 0 },
             pulse = pulse,
         ),
         leds = leds(),
@@ -302,7 +344,18 @@ class DeviceController(
                 }
             }
             interpreter.isHeld(FunctionKey.Pattern) -> leds[NumberKey(pattern)] = LedState.Blink
-            else -> NumberKey.all.filter(interpreter::isHeld).forEach { leds[it] = LedState.On }
+            else -> {
+                // Write mode: the steps that play the selected sound.
+                if (writeMode) {
+                    currentPattern().stepsWith(selectedSlot).forEach { leds[NumberKey(it + 1)] = LedState.On }
+                }
+                // Playhead: lights the current step, or darkens it if already lit.
+                if (playStep >= 0) {
+                    val key = NumberKey(playStep + 1)
+                    leds[key] = if (leds[key] == LedState.On) LedState.Off else LedState.On
+                }
+                NumberKey.all.filter(interpreter::isHeld).forEach { leds[it] = LedState.On }
+            }
         }
         return leds
     }
