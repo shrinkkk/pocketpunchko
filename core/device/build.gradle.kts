@@ -20,5 +20,7 @@ kotlin {
 group = "com.shrinkkk.pocketpunch.core"
 
 dependencies {
+    api(project(":core:model"))
+
     testImplementation(libs.junit)
 }
