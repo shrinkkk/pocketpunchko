@@ -20,12 +20,15 @@ import com.shrinkkk.pocketpunch.device.DeviceUiState
 import com.shrinkkk.pocketpunch.engine.AudioEngine
 import com.shrinkkk.pocketpunch.kit.StarterKitLoader
 import com.shrinkkk.pocketpunch.kit.toSounds
+import com.shrinkkk.pocketpunch.persistence.Autosaver
 import com.shrinkkk.pocketpunch.settings.AppSettings
 import com.shrinkkk.pocketpunch.settings.SettingsSheet
+import com.shrinkkk.pocketpunch.storage.ProjectStore
 import com.shrinkkk.pocketpunch.ui.device.DeviceScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val audioEngine = AudioEngine()
@@ -35,8 +38,13 @@ class MainActivity : ComponentActivity() {
     private val controller = DeviceController(
         audio = EngineAudioPort(audioEngine),
         battery = AndroidBatteryGauge(this),
-        onChange = { uiState = it },
+        onChange = { state ->
+            uiState = state
+            autosaver.onChanged()
+        },
     )
+    private val store by lazy { ProjectStore(File(filesDir, PROJECT_DIRECTORY)) }
+    private val autosaver by lazy { Autosaver(store, lifecycleScope, controller::snapshot) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -66,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        lifecycleScope.launch { loadStarterKit() }
+        lifecycleScope.launch { loadProject() }
     }
 
     private fun applySettings(changed: AppSettings) {
@@ -81,6 +89,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        autosaver.flush()
         audioEngine.stop()
         super.onStop()
     }
@@ -90,14 +99,20 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private suspend fun loadStarterKit() {
+    /** Loads the sounds, then puts back the last session if there is one, then starts autosaving. */
+    private suspend fun loadProject() {
         val kit = withContext(Dispatchers.IO) { StarterKitLoader(assets).load() }
+        val saved = withContext(Dispatchers.IO) { store.load() }
         kit.forEach { audioEngine.loadSample(it.index, it.audio.frames, it.audio.sampleRate) }
-        controller.loadSounds(kit.toSounds())
+        val sounds = kit.toSounds()
+        if (saved != null) controller.restore(saved.reconciledWith(sounds)) else controller.loadSounds(sounds)
+        settings = settings.copy(drumLayering = controller.drumLayering)
+        autosaver.start(controller.snapshot())
         Log.i(TAG, "Output latency estimate: ${audioEngine.outputLatencyMillis()} ms")
     }
 
     private companion object {
         const val TAG = "PocketPunch"
+        const val PROJECT_DIRECTORY = "project"
     }
 }

@@ -51,6 +51,7 @@ android {
 dependencies {
     implementation(project(":engine"))
     implementation(project(":ui:device"))
+    implementation(project(":core:storage"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
