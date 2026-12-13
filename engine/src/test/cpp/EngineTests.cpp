@@ -138,6 +138,52 @@ void lowPassAtTheLeftEndRemovesHighFrequencies() {
     check(closedLevel < openLevel * 0.01, "low-pass fully left silences an 8 kHz tone");
 }
 
+/** Two notes on step 1 from slot 0, with the given choke ids. */
+std::vector<float> twoNotesOnOneSlot(int32_t chokeA, int32_t chokeB) {
+    Engine engine;
+    engine.prepare(kRate);
+    auto audio = std::make_unique<Sample>();
+    audio->frames.assign(100000, 0.25f);
+    audio->sampleRate = kRate;
+    engine.setSample(0, std::move(audio));
+    auto pattern = std::make_unique<PatternData>();
+    pattern->steps[0].count = 2;
+    pattern->steps[0].notes[0].choke = chokeA;
+    pattern->steps[0].notes[1].choke = chokeB;
+    engine.setPattern(std::move(pattern));
+    engine.setPlaying(true);
+    std::vector<float> out(2000);
+    engine.render(out.data(), 2000);
+    return out;
+}
+
+void notesWithTheSameChokeCutEachOther() {
+    const auto out = twoNotesOnOneSlot(-1, -1);  // both choke by slot
+    check(std::fabs(out[1500] - 0.25f) < 0.01f, "a slot plays one note at a time by default");
+}
+
+void notesWithDifferentChokesLayer() {
+    const auto out = twoNotesOnOneSlot(101, 102);
+    check(std::fabs(out[1500] - 0.5f) < 0.01f, "sounds with their own choke ids play together");
+}
+
+void eightSoundsPlayAtOnce() {
+    Engine engine;
+    engine.prepare(kRate);
+    auto audio = std::make_unique<Sample>();
+    audio->frames.assign(100000, 0.1f);
+    audio->sampleRate = kRate;
+    engine.setSample(0, std::move(audio));
+    auto pattern = std::make_unique<PatternData>();
+    pattern->steps[0].count = kMaxNotesPerStep;
+    for (int32_t i = 0; i < kMaxNotesPerStep; ++i) pattern->steps[0].notes[static_cast<size_t>(i)].choke = 100 + i;
+    engine.setPattern(std::move(pattern));
+    engine.setPlaying(true);
+    std::vector<float> out(2000);
+    engine.render(out.data(), 2000);
+    check(std::fabs(out[1500] - 0.8f) < 0.01f, "eight layered notes all sound");
+}
+
 void playheadReportsProgressThroughTheStep() {
     float position = -2.0f;
     renderPattern(ramp(1000), TriggerParams{}, 3000, &position);
@@ -154,6 +200,9 @@ int main() {
     ungatedNotePlaysOn();
     lowPassAtTheLeftEndRemovesHighFrequencies();
     playheadReportsProgressThroughTheStep();
+    notesWithTheSameChokeCutEachOther();
+    notesWithDifferentChokesLayer();
+    eightSoundsPlayAtOnce();
     std::printf(failures == 0 ? "All engine tests passed\n" : "%d engine test(s) failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

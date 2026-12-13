@@ -21,7 +21,7 @@ public:
 
     bool active() const { return active_; }
     bool releasing() const { return releasing_; }
-    int32_t slot() const { return slot_; }
+    int32_t chokeId() const { return choke_; }
     uint64_t order() const { return order_; }
     const Sample* sample() const { return sample_; }
 
@@ -35,7 +35,7 @@ private:
     int32_t start_ = 0;
     int32_t end_ = 0;
     float gain_ = 1.0f;
-    int32_t slot_ = -1;
+    int32_t choke_ = -1;
     uint64_t order_ = 0;
     bool active_ = false;
     bool releasing_ = false;

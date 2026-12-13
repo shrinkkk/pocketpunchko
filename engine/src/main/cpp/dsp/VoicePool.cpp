@@ -6,7 +6,7 @@ void VoicePool::trigger(const Sample& sample, const TriggerParams& params) {
     int sounding = 0;
     for (Voice& voice : voices_) {
         if (!voice.active() || voice.releasing()) continue;
-        if (voice.slot() == params.slot) {
+        if (voice.chokeId() == params.chokeId()) {
             voice.release();
         } else {
             ++sounding;

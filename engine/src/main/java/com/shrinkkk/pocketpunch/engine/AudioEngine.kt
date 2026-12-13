@@ -20,9 +20,10 @@ class AudioEngine : AutoCloseable {
         nativeLoadSample(requireHandle(), slot, frames, sampleRate)
 
     /**
-     * Plays part of [slot]'s sample. A slot sounds one note at a time; at most
-     * four slots sound together. [filter] and [resonance] are knob positions 0..1:
-     * filter below 0.45 is low-pass, above 0.55 high-pass, between is off.
+     * Plays part of [slot]'s sample; up to eight notes sound together. [filter] and
+     * [resonance] are knob positions 0..1: filter below 0.45 is low-pass, above 0.55
+     * high-pass, between is off. The note cuts off any sounding note with the same
+     * [choke] id; [CHOKE_BY_SLOT] uses the slot, so the slot plays one note at a time.
      */
     fun trigger(
         slot: Int,
@@ -32,8 +33,18 @@ class AudioEngine : AutoCloseable {
         gain: Float = 1f,
         filter: Float = FILTER_OFF,
         resonance: Float = 0f,
-    ): Boolean =
-        nativeTrigger(requireHandle(), slot, startFrame, lengthFrames, semitones, gain, filter, resonance)
+        choke: Int = CHOKE_BY_SLOT,
+    ): Boolean = nativeTrigger(
+        requireHandle(),
+        slot,
+        startFrame,
+        lengthFrames,
+        semitones,
+        gain,
+        filter,
+        resonance,
+        choke,
+    )
 
     /** Replaces the pattern the sequencer plays; takes effect from the next step. */
     fun setPattern(notes: List<SequencedNote>): Boolean = nativeSetPattern(
@@ -48,6 +59,7 @@ class AudioEngine : AutoCloseable {
         FloatArray(notes.size) { notes[it].resonance },
         IntArray(notes.size) { notes[it].gateSteps },
         IntArray(notes.size) { notes[it].retrigger },
+        IntArray(notes.size) { notes[it].choke },
     )
 
     /** Starting always begins at step 1. */
@@ -100,6 +112,7 @@ class AudioEngine : AutoCloseable {
         gain: Float,
         filter: Float,
         resonance: Float,
+        choke: Int,
     ): Boolean
 
     private external fun nativeSetPattern(
@@ -114,6 +127,7 @@ class AudioEngine : AutoCloseable {
         resonances: FloatArray,
         gateSteps: IntArray,
         retriggers: IntArray,
+        chokes: IntArray,
     ): Boolean
 
     private external fun nativeSetPlaying(handle: Long, playing: Boolean): Boolean
@@ -132,6 +146,9 @@ class AudioEngine : AutoCloseable {
 
         /** Filter knob position at which no filtering happens. */
         const val FILTER_OFF = 0.5f
+
+        /** Choke id meaning "the slot": the slot plays one note at a time. */
+        const val CHOKE_BY_SLOT = -1
 
         private const val NO_HANDLE = 0L
 

@@ -65,7 +65,7 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeTrigger(JNIEnv*, jobject,
                                                                 jint slot, jint startFrame,
                                                                 jint lengthFrames, jfloat semitones,
                                                                 jfloat gain, jfloat filter,
-                                                                jfloat resonance) {
+                                                                jfloat resonance, jint choke) {
     pocketpunch::TriggerParams params;
     params.slot = slot;
     params.startFrame = startFrame;
@@ -74,20 +74,22 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeTrigger(JNIEnv*, jobject,
     params.gain = gain;
     params.filter = filter;
     params.resonance = resonance;
+    params.choke = choke;
     return fromHandle(handle)->engine.trigger(params) ? JNI_TRUE : JNI_FALSE;
 }
 
 /**
  * Builds a pattern from parallel arrays, one entry per note. Notes beyond a
- * step's four voices, or with an invalid step or slot, are dropped.
+ * step's limit, or with an invalid step or slot, are dropped.
  */
 JNIEXPORT jboolean JNICALL
 Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
     JNIEnv* env, jobject, jlong handle, jintArray steps, jintArray slots, jintArray starts,
     jintArray lengths, jfloatArray semitones, jfloatArray gains, jfloatArray filters,
-    jfloatArray resonances, jintArray gateSteps, jintArray retriggers) {
+    jfloatArray resonances, jintArray gateSteps, jintArray retriggers, jintArray chokes) {
     const jsize count = env->GetArrayLength(steps);
-    std::vector<jint> step(count), slot(count), start(count), length(count), gate(count), hits(count);
+    std::vector<jint> step(count), slot(count), start(count), length(count), gate(count), hits(count),
+        choke(count);
     std::vector<jfloat> pitch(count), gain(count), filter(count), resonance(count);
     env->GetIntArrayRegion(steps, 0, count, step.data());
     env->GetIntArrayRegion(slots, 0, count, slot.data());
@@ -99,6 +101,7 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
     env->GetFloatArrayRegion(resonances, 0, count, resonance.data());
     env->GetIntArrayRegion(gateSteps, 0, count, gate.data());
     env->GetIntArrayRegion(retriggers, 0, count, hits.data());
+    env->GetIntArrayRegion(chokes, 0, count, choke.data());
 
     auto pattern = std::make_unique<pocketpunch::PatternData>();
     for (jsize i = 0; i < count; ++i) {
@@ -116,6 +119,7 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
         note.resonance = resonance[i];
         note.gateSteps = gate[i];
         note.retrigger = hits[i];
+        note.choke = choke[i];
     }
     return fromHandle(handle)->engine.setPattern(std::move(pattern)) ? JNI_TRUE : JNI_FALSE;
 }

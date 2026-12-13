@@ -38,7 +38,7 @@ void Voice::start(const Sample& sample, const TriggerParams& params, int32_t out
     position_ = start_;
     step_ = std::exp2(params.semitones / kSemitonesPerOctave) * sample.sampleRate / outputRate;
     gain_ = params.gain;
-    slot_ = params.slot;
+    choke_ = params.chokeId();
     order_ = order;
     active_ = true;
     releasing_ = false;

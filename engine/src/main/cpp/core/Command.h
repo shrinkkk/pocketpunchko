@@ -22,6 +22,12 @@ struct TriggerParams {
     int32_t gateSteps = 0;   // sequenced notes: release after this many steps (0 = play out)
     int32_t retrigger = 1;   // sequenced notes: hits spread evenly across the step
     int32_t gateFrames = -1; // resolved from gateSteps when the note starts (-1 = no gate)
+    // A new note cuts off any sounding voice with the same choke id. -1 uses the slot,
+    // so a slot plays one sound at a time (the device's behaviour); giving each drum
+    // sound its own id lets a slot's sounds layer.
+    int32_t choke = -1;
+
+    int32_t chokeId() const { return choke >= 0 ? choke : slot; }
 };
 
 enum class CommandType : uint8_t { SetSample, Trigger, SetPattern, SetPlaying, SetTempo, SetSwing };
