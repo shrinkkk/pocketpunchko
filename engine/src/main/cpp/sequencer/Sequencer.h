@@ -27,6 +27,12 @@ public:
     void advance(int32_t frames);
     /** The step now sounding, or -1 when stopped. */
     int32_t currentStep() const { return current_; }
+    /** How far through the current step we are, 0..1. */
+    float stepProgress() const;
+    /** Frames in the step now sounding (swing included). */
+    double currentStepFrames() const { return currentInterval_; }
+    /** Frames in an unswung step at the current tempo. */
+    double baseStepFrames() const;
 
 private:
     double stepInterval(int32_t step) const;
@@ -39,6 +45,7 @@ private:
     int32_t next_ = 0;
     int32_t current_ = -1;
     double untilNext_ = 0.0;
+    double currentInterval_ = 1.0;
 };
 
 }  // namespace pocketpunch

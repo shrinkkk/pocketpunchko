@@ -24,7 +24,8 @@ int32_t Sequencer::framesUntilNextStep() const {
 
 const StepNotes* Sequencer::takeDueStep() {
     current_ = next_;
-    untilNext_ += stepInterval(current_);
+    currentInterval_ = stepInterval(current_);
+    untilNext_ += currentInterval_;
     next_ = (current_ + 1) % kStepCount;
     return pattern_ != nullptr ? &pattern_->steps[static_cast<size_t>(current_)] : nullptr;
 }
@@ -33,8 +34,17 @@ void Sequencer::advance(int32_t frames) {
     if (playing_) untilNext_ -= frames;
 }
 
+float Sequencer::stepProgress() const {
+    if (current_ < 0) return 0.0f;
+    return static_cast<float>(std::clamp(1.0 - untilNext_ / currentInterval_, 0.0, 1.0));
+}
+
+double Sequencer::baseStepFrames() const {
+    return sampleRate_ * kSecondsPerMinute / std::max(bpm_, kMinBpm) / kStepsPerBeat;
+}
+
 double Sequencer::stepInterval(int32_t step) const {
-    const double base = sampleRate_ * kSecondsPerMinute / std::max(bpm_, kMinBpm) / kStepsPerBeat;
+    const double base = baseStepFrames();
     const double delay = base * kMaxSwingDelay * std::clamp(swing_, 0.0f, 1.0f);
     // Even steps run long and odd steps short, so every off-beat lands late.
     return std::max(1.0, step % 2 == 0 ? base + delay : base - delay);

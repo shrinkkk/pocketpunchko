@@ -1,6 +1,8 @@
 #include "core/Engine.h"
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 
 namespace pocketpunch {
 namespace {
@@ -31,18 +33,21 @@ void Engine::render(float* out, int32_t frames) {
     std::fill_n(out, frames, 0.0f);
     int32_t done = 0;
     while (done < frames) {
-        if (sequencer_.playing() && sequencer_.framesUntilNextStep() == 0) {
-            if (const StepNotes* step = sequencer_.takeDueStep()) {
-                for (int32_t i = 0; i < step->count; ++i) triggerNote(step->notes[i]);
-            }
-            playingStep_.store(sequencer_.currentStep(), std::memory_order_relaxed);
-        }
+        if (sequencer_.playing() && sequencer_.framesUntilNextStep() == 0) startStep();
+        fireDueHits();
         int32_t chunk = frames - done;
-        if (sequencer_.playing()) chunk = std::min(chunk, sequencer_.framesUntilNextStep());
+        if (sequencer_.playing()) {
+            chunk = std::min({chunk, sequencer_.framesUntilNextStep(), framesUntilNextHit()});
+        }
         voices_.renderAdd(out + done, chunk);
         sequencer_.advance(chunk);
+        advanceHits(chunk);
         done += chunk;
     }
+    const float position = sequencer_.currentStep() < 0
+                               ? -1.0f
+                               : static_cast<float>(sequencer_.currentStep()) + sequencer_.stepProgress();
+    playingPosition_.store(position, std::memory_order_relaxed);
     for (int32_t i = 0; i < frames; ++i) {
         out[i] = std::clamp(out[i], -kOutputLimit, kOutputLimit);
     }
@@ -120,6 +125,48 @@ void Engine::retire(const Retired& item) {
     }
 }
 
+void Engine::startStep() {
+    const StepNotes* step = sequencer_.takeDueStep();
+    pendingCount_ = 0;  // hits are spread within one step, so any left over are dropped
+    if (step == nullptr) return;
+    for (int32_t i = 0; i < step->count; ++i) {
+        TriggerParams params = step->notes[static_cast<size_t>(i)];
+        if (params.gateSteps > 0) {
+            params.gateFrames = static_cast<int32_t>(params.gateSteps * sequencer_.baseStepFrames());
+        }
+        triggerNote(params);
+        const int32_t hits = std::clamp(params.retrigger, 1, kMaxRetrigger);
+        const double spacing = sequencer_.currentStepFrames() / hits;
+        for (int32_t hit = 1; hit < hits && pendingCount_ < kMaxPendingHits; ++hit) {
+            pending_[static_cast<size_t>(pendingCount_++)] = {spacing * hit, params};
+        }
+    }
+}
+
+void Engine::fireDueHits() {
+    for (int32_t i = 0; i < pendingCount_;) {
+        if (pending_[static_cast<size_t>(i)].framesLeft <= 0.0) {
+            triggerNote(pending_[static_cast<size_t>(i)].params);
+            pending_[static_cast<size_t>(i)] = pending_[static_cast<size_t>(--pendingCount_)];
+        } else {
+            ++i;
+        }
+    }
+}
+
+int32_t Engine::framesUntilNextHit() const {
+    int32_t frames = INT32_MAX;
+    for (int32_t i = 0; i < pendingCount_; ++i) {
+        const auto left = static_cast<int32_t>(std::ceil(pending_[static_cast<size_t>(i)].framesLeft));
+        frames = std::min(frames, std::max(1, left));
+    }
+    return frames;
+}
+
+void Engine::advanceHits(int32_t frames) {
+    for (int32_t i = 0; i < pendingCount_; ++i) pending_[static_cast<size_t>(i)].framesLeft -= frames;
+}
+
 void Engine::triggerNote(const TriggerParams& params) {
     const Sample* sample = slots_[static_cast<size_t>(params.slot)];
     if (sample != nullptr) voices_.trigger(*sample, params);
@@ -147,7 +194,7 @@ void Engine::handle(const Command& command) {
         case CommandType::SetPlaying: {
             const bool playing = command.value > 0.5f;
             sequencer_.setPlaying(playing);
-            if (!playing) playingStep_.store(-1, std::memory_order_relaxed);
+            pendingCount_ = 0;
             break;
         }
         case CommandType::SetTempo:

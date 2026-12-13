@@ -19,6 +19,9 @@ struct TriggerParams {
     float gain = 1.0f;
     float filter = 0.5f;     // knob position: low-pass < 0.45 < off < 0.55 < high-pass
     float resonance = 0.0f;  // knob position 0..1
+    int32_t gateSteps = 0;   // sequenced notes: release after this many steps (0 = play out)
+    int32_t retrigger = 1;   // sequenced notes: hits spread evenly across the step
+    int32_t gateFrames = -1; // resolved from gateSteps when the note starts (-1 = no gate)
 };
 
 enum class CommandType : uint8_t { SetSample, Trigger, SetPattern, SetPlaying, SetTempo, SetSwing };

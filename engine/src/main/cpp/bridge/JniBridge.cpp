@@ -85,9 +85,9 @@ JNIEXPORT jboolean JNICALL
 Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
     JNIEnv* env, jobject, jlong handle, jintArray steps, jintArray slots, jintArray starts,
     jintArray lengths, jfloatArray semitones, jfloatArray gains, jfloatArray filters,
-    jfloatArray resonances) {
+    jfloatArray resonances, jintArray gateSteps, jintArray retriggers) {
     const jsize count = env->GetArrayLength(steps);
-    std::vector<jint> step(count), slot(count), start(count), length(count);
+    std::vector<jint> step(count), slot(count), start(count), length(count), gate(count), hits(count);
     std::vector<jfloat> pitch(count), gain(count), filter(count), resonance(count);
     env->GetIntArrayRegion(steps, 0, count, step.data());
     env->GetIntArrayRegion(slots, 0, count, slot.data());
@@ -97,6 +97,8 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
     env->GetFloatArrayRegion(gains, 0, count, gain.data());
     env->GetFloatArrayRegion(filters, 0, count, filter.data());
     env->GetFloatArrayRegion(resonances, 0, count, resonance.data());
+    env->GetIntArrayRegion(gateSteps, 0, count, gate.data());
+    env->GetIntArrayRegion(retriggers, 0, count, hits.data());
 
     auto pattern = std::make_unique<pocketpunch::PatternData>();
     for (jsize i = 0; i < count; ++i) {
@@ -112,6 +114,8 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
         note.gain = gain[i];
         note.filter = filter[i];
         note.resonance = resonance[i];
+        note.gateSteps = gate[i];
+        note.retrigger = hits[i];
     }
     return fromHandle(handle)->engine.setPattern(std::move(pattern)) ? JNI_TRUE : JNI_FALSE;
 }
@@ -134,10 +138,10 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetSwing(JNIEnv*, jobject
     return fromHandle(handle)->engine.setSwing(amount) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jint JNICALL
-Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativePlayingStep(JNIEnv*, jobject,
-                                                                    jlong handle) {
-    return fromHandle(handle)->engine.playingStep();
+JNIEXPORT jfloat JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativePlayingPosition(JNIEnv*, jobject,
+                                                                        jlong handle) {
+    return fromHandle(handle)->engine.playingPosition();
 }
 
 }  // extern "C"

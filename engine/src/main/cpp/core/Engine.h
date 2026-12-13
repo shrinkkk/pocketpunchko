@@ -42,8 +42,11 @@ public:
     bool setTempo(float bpm);
     bool setSwing(float amount);
 
-    /** The step now playing, or -1 when stopped. Safe from any thread. */
-    int32_t playingStep() const { return playingStep_.load(std::memory_order_relaxed); }
+    /**
+     * Where the playhead is: step index plus progress through it (e.g. 4.5 is
+     * halfway through step 5), or -1 when stopped. Safe from any thread.
+     */
+    float playingPosition() const { return playingPosition_.load(std::memory_order_relaxed); }
 
 private:
     bool send(const Command& command);
@@ -51,6 +54,18 @@ private:
     void handle(const Command& command);
     void retire(const Retired& item);
     void triggerNote(const TriggerParams& params);
+    void startStep();
+    void fireDueHits();
+    int32_t framesUntilNextHit() const;
+    void advanceHits(int32_t frames);
+
+    /** A retrigger hit still to come within the current step. */
+    struct PendingHit {
+        double framesLeft = 0.0;
+        TriggerParams params;
+    };
+    static constexpr int32_t kMaxRetrigger = 8;
+    static constexpr int32_t kMaxPendingHits = kMaxNotesPerStep * (kMaxRetrigger - 1);
 
     static bool validSlot(int32_t slot) { return slot >= 0 && slot < kSlotCount; }
 
@@ -60,7 +75,9 @@ private:
     PatternData* pattern_ = nullptr;          // owned by the audio thread
     VoicePool voices_;
     Sequencer sequencer_;
-    std::atomic<int32_t> playingStep_{-1};
+    std::array<PendingHit, kMaxPendingHits> pending_{};
+    int32_t pendingCount_ = 0;
+    std::atomic<float> playingPosition_{-1.0f};
 };
 
 }  // namespace pocketpunch

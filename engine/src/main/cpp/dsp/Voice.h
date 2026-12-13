@@ -43,6 +43,7 @@ private:
     int32_t fadeInFrames_ = 1;
     int32_t releaseLeft_ = 0;
     int32_t releaseFrames_ = 1;
+    int32_t gateLeft_ = -1;  // frames until a gated note releases; -1 = no gate
 };
 
 }  // namespace pocketpunch

@@ -46,6 +46,8 @@ class AudioEngine : AutoCloseable {
         FloatArray(notes.size) { notes[it].gain },
         FloatArray(notes.size) { notes[it].filter },
         FloatArray(notes.size) { notes[it].resonance },
+        IntArray(notes.size) { notes[it].gateSteps },
+        IntArray(notes.size) { notes[it].retrigger },
     )
 
     /** Starting always begins at step 1. */
@@ -56,8 +58,11 @@ class AudioEngine : AutoCloseable {
     /** 0 is straight, 1 is the strongest shuffle. */
     fun setSwing(amount: Float): Boolean = nativeSetSwing(requireHandle(), amount)
 
-    /** The step now playing (0..15), or -1 when stopped. Cheap enough to call every frame. */
-    fun playingStep(): Int = nativePlayingStep(requireHandle())
+    /**
+     * The playhead: step (0..15) plus progress through it, e.g. 4.5 is halfway
+     * through the fifth step; -1 when stopped. Cheap enough to call every frame.
+     */
+    fun playingPosition(): Float = nativePlayingPosition(requireHandle())
 
     /** Estimated delay from the engine to the speaker, or a negative value if unknown. */
     fun outputLatencyMillis(): Double = nativeOutputLatencyMillis(requireHandle())
@@ -107,6 +112,8 @@ class AudioEngine : AutoCloseable {
         gains: FloatArray,
         filters: FloatArray,
         resonances: FloatArray,
+        gateSteps: IntArray,
+        retriggers: IntArray,
     ): Boolean
 
     private external fun nativeSetPlaying(handle: Long, playing: Boolean): Boolean
@@ -115,7 +122,7 @@ class AudioEngine : AutoCloseable {
 
     private external fun nativeSetSwing(handle: Long, amount: Float): Boolean
 
-    private external fun nativePlayingStep(handle: Long): Int
+    private external fun nativePlayingPosition(handle: Long): Float
 
     companion object {
         const val SLOT_COUNT = 16
