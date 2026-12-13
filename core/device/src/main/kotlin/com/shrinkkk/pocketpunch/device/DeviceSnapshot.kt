@@ -19,6 +19,7 @@ data class DeviceSnapshot(
     val lastKeys: List<Int>,
     val page: KnobPage,
     val drumLayering: Boolean,
+    val speed: PlaybackSpeed = PlaybackSpeed.Normal,
 ) {
     /**
      * Fits a saved project to the audio actually loaded: a saved sound is kept

@@ -23,6 +23,9 @@ interface AudioPort {
     /** 0 straight .. 1 strongest shuffle. */
     fun setSwing(amount: Float)
 
+    /** 1 normal, 0.5 half-time, 2 double-time. */
+    fun setSpeed(factor: Float)
+
     /**
      * The playhead: step (0–15) plus progress through it, e.g. 4.5 is halfway
      * through the fifth step; -1 when stopped. Polled once per screen frame.

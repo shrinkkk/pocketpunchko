@@ -22,7 +22,7 @@ sealed interface DeviceAction {
     data object ClearPattern : DeviceAction
 
     // bpm
-    data object NextTempoPreset : DeviceAction
+    data object CycleSpeed : DeviceAction
     data class SetSwing(val value: Float) : DeviceAction
     data class SetTempo(val value: Float) : DeviceAction
     data class SetVolume(val level: Int) : DeviceAction

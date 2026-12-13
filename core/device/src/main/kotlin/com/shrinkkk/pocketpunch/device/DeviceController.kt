@@ -7,13 +7,13 @@ import com.shrinkkk.pocketpunch.device.input.DeviceAction.CopyPattern
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.CopySlice
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.CopySound
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.CycleKnobPage
+import com.shrinkkk.pocketpunch.device.input.DeviceAction.CycleSpeed
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.DeleteSound
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.EffectOff
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.EffectOn
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.KnobTurned
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.LiveNote
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.MonitorInput
-import com.shrinkkk.pocketpunch.device.input.DeviceAction.NextTempoPreset
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.NumberPressed
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.NumberReleased
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.PatternPicked
@@ -62,7 +62,8 @@ class DeviceController(
     private var page = KnobPage.Tone
     private var writeMode = false
     private var playing = false
-    private var bpm = TempoPreset.Disco.bpm
+    private var bpm = DEFAULT_BPM
+    private var speed = PlaybackSpeed.Normal
     private var swing = 0f
     private var masterVolume = Playback.UNITY_VOLUME
     private var pattern = 1
@@ -103,8 +104,7 @@ class DeviceController(
     fun loadSounds(loaded: Map<Int, Sound>) {
         sounds = loaded
         markAllPatternsDirty()
-        audio.setTempo(bpm.toFloat())
-        audio.setSwing(swing)
+        sendTiming()
         showSelected()
         publish()
     }
@@ -121,6 +121,7 @@ class DeviceController(
         lastKeys = Slots.all.map { lastKey[it] },
         page = page,
         drumLayering = drumLayering,
+        speed = speed,
     )
 
     /** Puts a saved device back, stopped. Out-of-range values are clamped rather than trusted. */
@@ -143,12 +144,12 @@ class DeviceController(
         }
         page = saved.page
         drumLayering = saved.drumLayering
+        speed = saved.speed
         writeMode = false
         heldSteps.clear()
         copiedNote = null
         markAllPatternsDirty()
-        audio.setTempo(bpm.toFloat())
-        audio.setSwing(swing)
+        sendTiming()
         audio.setChain(chain)
         showSelected()
         publish()
@@ -219,7 +220,11 @@ class DeviceController(
                 show(page.code)
             }
 
-            NextTempoPreset -> nextTempo()
+            CycleSpeed -> {
+                speed = speed.next()
+                audio.setSpeed(speed.factor)
+                show(speed.code)
+            }
             is SetSwing -> {
                 swing = action.value
                 audio.setSwing(swing)
@@ -560,12 +565,10 @@ class DeviceController(
         sounds = sounds + (selectedSlot to sound.copy(params = sound.params.transform()))
     }
 
-    private fun nextTempo() {
-        val presets = TempoPreset.entries
-        val current = presets.indexOfFirst { it.bpm == bpm }
-        bpm = presets[(current + 1) % presets.size].bpm // not on a preset (-1) → first preset
+    private fun sendTiming() {
         audio.setTempo(bpm.toFloat())
-        show("$bpm")
+        audio.setSwing(swing)
+        audio.setSpeed(speed.factor)
     }
 
     private fun showSelected() = show(soundCode(selectedSlot, lastKey[selectedSlot]))
@@ -587,7 +590,7 @@ class DeviceController(
     private fun render() = DeviceUiState(
         lcd = LcdState(
             text = readout,
-            tempoName = TempoPreset.entries.firstOrNull { it.bpm == bpm }?.label,
+            tempoName = speed.label,
             playing = playing,
             writeMode = writeMode,
             pageIcon = page.icon,
@@ -678,6 +681,7 @@ class DeviceController(
     }
 
     private companion object {
+        const val DEFAULT_BPM = 120
         const val MIN_BPM = 60
         const val MAX_BPM = 240
         const val PERCENT = 100

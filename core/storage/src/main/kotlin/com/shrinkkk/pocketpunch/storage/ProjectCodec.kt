@@ -2,6 +2,7 @@ package com.shrinkkk.pocketpunch.storage
 
 import com.shrinkkk.pocketpunch.device.DeviceSnapshot
 import com.shrinkkk.pocketpunch.device.KnobPage
+import com.shrinkkk.pocketpunch.device.PlaybackSpeed
 import com.shrinkkk.pocketpunch.model.Note
 import com.shrinkkk.pocketpunch.model.Pattern
 import com.shrinkkk.pocketpunch.model.Slice
@@ -17,10 +18,13 @@ import java.io.IOException
 /**
  * Turns a [DeviceSnapshot] into bytes and back. Compact binary with a magic
  * number and version, so later versions can read older files.
+ *
+ * Version history: 1 first release; 2 adds the playback speed at the end.
  */
 object ProjectCodec {
     private const val MAGIC = 0x50504B4F // "PPKO"
-    const val VERSION = 1
+    const val VERSION = 2
+    private const val OLDEST_READABLE = 1
 
     fun encode(snapshot: DeviceSnapshot): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -42,6 +46,7 @@ object ProjectCodec {
             }
             out.writeInt(snapshot.patterns.size)
             snapshot.patterns.forEach { out.writePattern(it) }
+            out.writeUTF(snapshot.speed.name)
         }
         return bytes.toByteArray()
     }
@@ -50,7 +55,7 @@ object ProjectCodec {
     fun decode(bytes: ByteArray): DeviceSnapshot = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
         if (input.readInt() != MAGIC) throw IOException("Not a PocketPunch project")
         val version = input.readInt()
-        if (version != VERSION) throw IOException("Unsupported project version $version")
+        if (version !in OLDEST_READABLE..VERSION) throw IOException("Unsupported project version $version")
         val bpm = input.readInt()
         val swing = input.readFloat()
         val masterVolume = input.readInt()
@@ -62,7 +67,25 @@ object ProjectCodec {
         val chain = input.readInts()
         val sounds = List(input.readCount()) { input.readInt() to input.readSound() }.toMap()
         val patterns = List(input.readCount()) { input.readPattern() }
-        DeviceSnapshot(sounds, patterns, chain, bpm, swing, masterVolume, selectedSlot, lastKeys, page, drumLayering)
+        val speed = if (version >= 2) input.readSpeed() else PlaybackSpeed.Normal
+        DeviceSnapshot(
+            sounds = sounds,
+            patterns = patterns,
+            chain = chain,
+            bpm = bpm,
+            swing = swing,
+            masterVolume = masterVolume,
+            selectedSlot = selectedSlot,
+            lastKeys = lastKeys,
+            page = page,
+            drumLayering = drumLayering,
+            speed = speed,
+        )
+    }
+
+    private fun DataInputStream.readSpeed(): PlaybackSpeed {
+        val name = readUTF()
+        return PlaybackSpeed.entries.firstOrNull { it.name == name } ?: PlaybackSpeed.Normal
     }
 
     private fun DataOutputStream.writeInts(values: List<Int>) {

@@ -2,6 +2,7 @@ package com.shrinkkk.pocketpunch.storage
 
 import com.shrinkkk.pocketpunch.device.DeviceSnapshot
 import com.shrinkkk.pocketpunch.device.KnobPage
+import com.shrinkkk.pocketpunch.device.PlaybackSpeed
 import com.shrinkkk.pocketpunch.model.Note
 import com.shrinkkk.pocketpunch.model.Pattern
 import com.shrinkkk.pocketpunch.model.Slice
@@ -41,6 +42,7 @@ class ProjectStoreTest {
         lastKeys = List(16) { it % 16 + 1 },
         page = KnobPage.Filter,
         drumLayering = false,
+        speed = PlaybackSpeed.Half,
     )
 
     @Test
@@ -70,6 +72,15 @@ class ProjectStoreTest {
         file.writeBytes(file.readBytes().copyOf(20)) // truncated
         assertNull(store.load())
         assertTrue(File(directory, "project.ppko.damaged").exists())
+    }
+
+    @Test
+    fun versionOneFilesStillLoadAtNormalSpeed() {
+        val current = ProjectCodec.encode(snapshot)
+        val speedBytes = 2 + PlaybackSpeed.Half.name.length // UTF length prefix + name
+        val versionOne = current.copyOf(current.size - speedBytes)
+        versionOne[7] = 1 // the version int sits in bytes 4..7
+        assertEquals(snapshot.copy(speed = PlaybackSpeed.Normal), ProjectCodec.decode(versionOne))
     }
 
     @Test(expected = IOException::class)

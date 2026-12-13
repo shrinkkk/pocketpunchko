@@ -25,6 +25,7 @@ private class FakeAudio : AudioPort {
     var sequencerRunning = false
     var sentTempo = 0f
     var sentSwing = 0f
+    var sentSpeed = 0f
     var position = -1f
 
     override fun play(slot: Int, playback: Playback) {
@@ -52,6 +53,10 @@ private class FakeAudio : AudioPort {
 
     override fun setSwing(amount: Float) {
         sentSwing = amount
+    }
+
+    override fun setSpeed(factor: Float) {
+        sentSpeed = factor
     }
 
     override fun playingPosition(): Float = position
@@ -258,20 +263,27 @@ class DeviceControllerTest {
     // bpm
 
     @Test
-    fun bpmTapCyclesTempoPresets() {
-        assertEquals("DISCO", state.lcd.tempoName)
+    fun bpmTapCyclesNormalHalfDoubleSpeed() {
+        assertEquals(1f, audio.sentSpeed)
+        assertNull(state.lcd.tempoName)
         tap(Bpm)
-        assertEquals("TENCHO", state.lcd.tempoName)
+        assertEquals("HALF", readout)
+        assertEquals("HALF TIME", state.lcd.tempoName)
+        assertEquals(0.5f, audio.sentSpeed)
         tap(Bpm)
-        assertEquals("HIP HOP", state.lcd.tempoName)
-        assertEquals("80", readout)
+        assertEquals("dbL", readout)
+        assertEquals(2f, audio.sentSpeed)
+        tap(Bpm)
+        assertEquals("nor", readout)
+        assertEquals(1f, audio.sentSpeed)
+        assertEquals(120f, audio.sentTempo) // the tempo itself never changes
     }
 
     @Test
-    fun fineTempoClearsThePresetName() {
+    fun knobBWhileHoldingBpmSetsTheTempo() {
         withHeld(Bpm) { controller.knobTurned(Knob.B, 0.5f) }
         assertEquals("150", readout)
-        assertNull(state.lcd.tempoName)
+        assertEquals(150f, audio.sentTempo)
     }
 
     @Test
@@ -393,8 +405,6 @@ class DeviceControllerTest {
     @Test
     fun tempoAndSwingReachTheSequencer() {
         assertEquals(120f, audio.sentTempo)
-        tap(Bpm)
-        assertEquals(140f, audio.sentTempo)
         withHeld(Bpm) { controller.knobTurned(Knob.A, 0.4f) }
         assertEquals(0.4f, audio.sentSwing)
     }
@@ -753,7 +763,7 @@ class DeviceControllerTest {
         assertEquals(saved, restored.snapshot())
         assertEquals(audio.sentPatterns[1], otherAudio.sentPatterns[1])
         assertEquals(listOf(2, 1), otherAudio.sentChain)
-        assertEquals(140f, otherAudio.sentTempo)
+        assertEquals(0.5f, otherAudio.sentSpeed)
     }
 
     @Test

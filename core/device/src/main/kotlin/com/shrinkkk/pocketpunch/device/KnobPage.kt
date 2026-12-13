@@ -15,9 +15,15 @@ enum class KnobPage(val code: String, val icon: PageIcon) {
     fun next(): KnobPage = entries[(ordinal + 1) % entries.size]
 }
 
-/** Tempo presets, cycled by tapping bpm. */
-enum class TempoPreset(val bpm: Int, val label: String) {
-    HipHop(80, "HIP HOP"),
-    Disco(120, "DISCO"),
-    Tencho(140, "TENCHO"),
+/**
+ * How fast steps run against the tempo; tapping bpm cycles through these. Half
+ * speed makes each step an eighth note, double speed a thirty-second.
+ */
+enum class PlaybackSpeed(val code: String, val label: String?, val factor: Float) {
+    Normal("nor", null, 1f),
+    Half("HALF", "HALF TIME", 0.5f),
+    Double("dbL", "DOUBLE TIME", 2f),
+    ;
+
+    fun next(): PlaybackSpeed = entries[(ordinal + 1) % entries.size]
 }

@@ -21,7 +21,7 @@ import com.shrinkkk.pocketpunch.device.input.DeviceAction.EffectOn
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.KnobTurned
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.LiveNote
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.MonitorInput
-import com.shrinkkk.pocketpunch.device.input.DeviceAction.NextTempoPreset
+import com.shrinkkk.pocketpunch.device.input.DeviceAction.CycleSpeed
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.NumberPressed
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.NumberReleased
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.PatternPicked
@@ -164,9 +164,9 @@ class ChordInterpreterTest {
     // bpm
 
     @Test
-    fun bpmTapNextTempoPreset() {
+    fun bpmTapCyclesSpeed() {
         assertEquals(emptyList<DeviceAction>(), down(Bpm))
-        assertEquals(listOf(NextTempoPreset), up(Bpm))
+        assertEquals(listOf(CycleSpeed), up(Bpm))
     }
 
     @Test
