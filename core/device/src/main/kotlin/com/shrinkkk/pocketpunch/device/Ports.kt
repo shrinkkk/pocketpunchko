@@ -1,11 +1,20 @@
 package com.shrinkkk.pocketpunch.device
 
-/** Everything the device asks of the audio engine. Slots are 1–16; steps 0–15. */
+/** Everything the device asks of the audio engine. Slots and patterns are 1–16; steps 0–15. */
 interface AudioPort {
     fun play(slot: Int, playback: Playback)
 
-    /** Replaces the pattern the sequencer plays. */
-    fun setPattern(notes: List<ScheduledNote>)
+    /** Replaces one pattern's notes. */
+    fun setPattern(pattern: Int, notes: List<ScheduledNote>)
+
+    /**
+     * The order patterns play in, one bar each, looping. While playing, the new
+     * order starts when the current bar ends.
+     */
+    fun setChain(patterns: List<Int>)
+
+    /** The pattern now playing, or 0 when stopped. */
+    fun playingPattern(): Int
 
     fun setPlaying(playing: Boolean)
 

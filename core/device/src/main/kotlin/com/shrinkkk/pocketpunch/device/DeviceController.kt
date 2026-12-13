@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
  * [audio], and publishes what the screen and LEDs show through [onChange].
  * Call [tick] once per screen frame: it follows the playhead and notices held keys.
  *
- * Actions that later phases implement (sampling, effects, copying, chains)
+ * Actions that later phases implement (sampling, effects, copying sounds)
  * already show their code on the screen but don't change anything yet.
  */
 class DeviceController(
@@ -73,7 +73,8 @@ class DeviceController(
     private val patterns = MutableList(Pattern.COUNT) { Pattern() }
     private var playStep = -1
     private var playPosition = -1f
-    private var patternDirty = true
+    private val dirtyPatterns = (1..Pattern.COUNT).toMutableSet() // patterns the engine hasn't got yet
+    private var chain = listOf(1)
 
     /** Drum slots play several of their sounds at once (on), or one at a time like the device. */
     private var drumLayering = true
@@ -100,7 +101,7 @@ class DeviceController(
     /** Replaces every slot's sound; keys are slots 1–16. */
     fun loadSounds(loaded: Map<Int, Sound>) {
         sounds = loaded
-        patternDirty = true
+        markAllPatternsDirty()
         audio.setTempo(bpm.toFloat())
         audio.setSwing(swing)
         showSelected()
@@ -110,15 +111,21 @@ class DeviceController(
     fun setDrumLayering(on: Boolean) {
         if (drumLayering == on) return
         drumLayering = on
-        patternDirty = true
+        markAllPatternsDirty()
         publish()
     }
 
-    /** Follows the playhead and long presses; cheap when nothing changed. */
+    /** Follows the playhead, the playing pattern and long presses; cheap when nothing changed. */
     fun tick() {
         playPosition = audio.playingPosition()
         val step = if (playPosition < 0) -1 else playPosition.toInt() % Pattern.STEPS
         var changed = copyLongHeldSteps()
+        val playingPattern = audio.playingPattern()
+        if (playing && playingPattern in 1..Pattern.COUNT && playingPattern != pattern) {
+            pattern = playingPattern // a chain moved on, or a newly picked pattern began
+            heldSteps.clear()
+            changed = true
+        }
         if (step != playStep) {
             playStep = step
             if (step >= 0) applyRecordedKnobs(step)
@@ -179,7 +186,7 @@ class DeviceController(
             }
             is SetVolume -> {
                 masterVolume = action.level
-                patternDirty = true
+                markAllPatternsDirty()
                 show("${action.level}", LcdBar.FromLeft(action.level.toFloat() / Slots.KEYS))
             }
             ShowBattery -> {
@@ -190,7 +197,7 @@ class DeviceController(
             TogglePlay -> {
                 playing = !playing
                 audio.setPlaying(playing)
-                if (!playing) playStep = -1
+                if (playing) pattern = chain.first() else playStep = -1
                 show(patternCode(pattern))
             }
             ToggleWrite -> {
@@ -201,15 +208,20 @@ class DeviceController(
             }
 
             is PatternPicked -> show(patternCode(action.pattern))
-            is SelectPatterns -> {
-                pattern = action.patterns.first() // chains play in phase 9
-                patternDirty = true
-                show(patternCode(pattern))
+            is SelectPatterns -> selectPatterns(action.patterns)
+            is CopyPattern -> {
+                patterns[action.toPattern - 1] = currentPattern()
+                dirtyPatterns += action.toPattern
+                selectPatterns(listOf(action.toPattern))
+                show("CPY")
+            }
+            ClearPattern -> {
+                setPattern(Pattern())
+                show("CLr")
             }
 
-            // Shown now, implemented later: copy/clear (9, 11), delete and recording (11), effects (12).
-            is CopySound, is CopySlice, is CopyPattern -> show("CPY")
-            ClearPattern -> show("CLr")
+            // Shown now, implemented later: copying sounds and deleting/recording (11), effects (12).
+            is CopySound, is CopySlice -> show("CPY")
             DeleteSound -> show("dEL")
             is MonitorInput -> if (action.on) show("rEC") else showSelected()
             is StartRecording, StopRecording -> Unit
@@ -262,7 +274,25 @@ class DeviceController(
 
     private fun setPattern(edited: Pattern) {
         patterns[pattern - 1] = edited
-        patternDirty = true
+        dirtyPatterns += pattern
+    }
+
+    private fun markAllPatternsDirty() {
+        dirtyPatterns += 1..Pattern.COUNT
+    }
+
+    /**
+     * One pattern, or several in order as a chain (repeats allowed). Stopped: the
+     * first becomes current at once. Playing: the engine switches when the bar ends.
+     */
+    private fun selectPatterns(order: List<Int>) {
+        chain = order.take(MAX_CHAIN)
+        audio.setChain(chain)
+        if (!playing) {
+            pattern = chain.first()
+            heldSteps.clear()
+        }
+        show(patternCode(chain.first()))
     }
 
     // ---- Write mode: entering and editing steps (phases 6–7)
@@ -445,7 +475,7 @@ class DeviceController(
             SlotKind.Drum -> sound.withTrimmedSlice(lastKey[slot] - 1, knob, value)
         }
         sounds = sounds + (slot to trimmed)
-        patternDirty = true // trim isn't stored in notes, so the pattern follows it
+        markAllPatternsDirty() // trim isn't stored in notes, so patterns follow it
         if (knob == Knob.A) play(slot, lastKey[slot]) // hear where the sound now starts
         show(KnobPage.Trim.code, trimBar(trimmed, lastKey[slot] - 1))
     }
@@ -500,10 +530,10 @@ class DeviceController(
     }
 
     private fun publish() {
-        if (patternDirty) {
-            patternDirty = false
-            audio.setPattern(PatternCompiler.compile(currentPattern(), sounds, masterVolume, ::chokeFor))
+        for (index in dirtyPatterns) {
+            audio.setPattern(index, PatternCompiler.compile(patterns[index - 1], sounds, masterVolume, ::chokeFor))
         }
+        dirtyPatterns.clear()
         uiState = render()
         onChange(uiState)
     }
@@ -570,7 +600,14 @@ class DeviceController(
                     else -> LedState.Off
                 }
             }
-            interpreter.isHeld(FunctionKey.Pattern) -> leds[NumberKey(pattern)] = LedState.Blink
+            // Holding pattern: patterns with notes lit, the current one blinking.
+            interpreter.isHeld(FunctionKey.Pattern) -> (1..Pattern.COUNT).forEach { index ->
+                leds[NumberKey(index)] = when {
+                    index == pattern -> LedState.Blink
+                    patterns[index - 1] != EMPTY_PATTERN -> LedState.On
+                    else -> LedState.Off
+                }
+            }
             else -> {
                 // Write mode: the steps that play the selected sound, or, while a note's
                 // length is being set, the steps it spans.
@@ -604,6 +641,8 @@ class DeviceController(
         const val HOLD_TO_COPY_MS = 400L
         const val HEX = 16
         val RETRIGGERS = listOf(1, 2, 3, 4, 6, 8)
+        const val MAX_CHAIN = 128
+        val EMPTY_PATTERN = Pattern()
 
         fun soundCode(slot: Int, key: Int) = "$slot${key.toString().padStart(2, '0')}"
 

@@ -18,7 +18,10 @@ private data class Played(val slot: Int, val start: Int, val length: Int, val se
 private class FakeAudio : AudioPort {
     val played = mutableListOf<Played>()
     val playedChokes = mutableListOf<Int>()
-    var sentPattern: List<ScheduledNote> = emptyList()
+    val sentPatterns = HashMap<Int, List<ScheduledNote>>()
+    val sentPattern: List<ScheduledNote> get() = sentPatterns[1].orEmpty()
+    var sentChain = listOf(1)
+    var nowPlaying = 0
     var sequencerRunning = false
     var sentTempo = 0f
     var sentSwing = 0f
@@ -29,9 +32,15 @@ private class FakeAudio : AudioPort {
         playedChokes += playback.choke
     }
 
-    override fun setPattern(notes: List<ScheduledNote>) {
-        sentPattern = notes
+    override fun setPattern(pattern: Int, notes: List<ScheduledNote>) {
+        sentPatterns[pattern] = notes
     }
+
+    override fun setChain(patterns: List<Int>) {
+        sentChain = patterns
+    }
+
+    override fun playingPattern(): Int = nowPlaying
 
     override fun setPlaying(playing: Boolean) {
         sequencerRunning = playing
@@ -635,6 +644,94 @@ class DeviceControllerTest {
         tap(NumberKey(1))
         controller.setDrumLayering(false)
         assertEquals(Playback.CHOKE_BY_SLOT, audio.sentPattern.single().playback.choke)
+    }
+
+    // Patterns (phase 9)
+
+    private fun pickPatterns(vararg numbers: Int) = withHeld(FunctionKey.Pattern) { numbers.forEach { tap(NumberKey(it)) } }
+
+    private fun enterStep(step: Int) {
+        tap(Write)
+        tap(NumberKey(step))
+        tap(Write)
+    }
+
+    @Test
+    fun pickingAPatternWhileStoppedSwitchesAtOnce() {
+        pickPatterns(3)
+        assertEquals("P03", readout)
+        enterStep(1)
+        assertEquals(1, audio.sentPatterns[3]?.size)
+        assertTrue(audio.sentPattern.isEmpty())
+    }
+
+    @Test
+    fun pickingSeveralPatternsMakesAChainInOrder() {
+        pickPatterns(1, 1, 1, 4)
+        assertEquals(listOf(1, 1, 1, 4), audio.sentChain)
+    }
+
+    @Test
+    fun whilePlayingTheNewPatternWaitsForTheEngine() {
+        tap(FunctionKey.Play)
+        pickPatterns(2)
+        enterStep(1) // still pattern 1 until the bar ends
+        assertEquals(1, audio.sentPattern.size)
+        audio.nowPlaying = 2
+        controller.tick()
+        enterStep(5)
+        assertEquals(1, audio.sentPatterns[2]?.size)
+    }
+
+    @Test
+    fun theScreenFollowsAPlayingChain() {
+        pickPatterns(1, 2)
+        tap(FunctionKey.Play)
+        audio.nowPlaying = 2
+        controller.tick()
+        controller.keyDown(FunctionKey.Pattern)
+        assertEquals(LedState.Blink, state.ledFor(NumberKey(2)))
+        controller.keyUp(FunctionKey.Pattern)
+    }
+
+    @Test
+    fun playStartsFromTheChainsFirstPattern() {
+        pickPatterns(4, 2)
+        tap(FunctionKey.Play)
+        assertEquals("P04", readout)
+    }
+
+    @Test
+    fun writePatternKeyCopiesTheCurrentPatternAndMovesThere() {
+        enterStep(1)
+        enterStep(9)
+        withHeld(Write) { withHeld(FunctionKey.Pattern) { tap(NumberKey(6)) } }
+        assertEquals("CPY", readout)
+        assertEquals(audio.sentPattern, audio.sentPatterns[6])
+        enterStep(3) // now editing pattern 6
+        assertEquals(3, audio.sentPatterns[6]?.size)
+        assertEquals(2, audio.sentPattern.size)
+    }
+
+    @Test
+    fun recordPatternClearsTheCurrentPattern() {
+        enterStep(1)
+        withHeld(FunctionKey.Record) {
+            tap(FunctionKey.Pattern)
+            assertEquals("CLr", readout)
+        }
+        assertTrue(audio.sentPattern.isEmpty())
+    }
+
+    @Test
+    fun holdingPatternLightsPatternsWithNotes() {
+        enterStep(1)
+        pickPatterns(2)
+        controller.keyDown(FunctionKey.Pattern)
+        assertEquals(LedState.On, state.ledFor(NumberKey(1)))
+        assertEquals(LedState.Blink, state.ledFor(NumberKey(2)))
+        assertEquals(LedState.Off, state.ledFor(NumberKey(3)))
+        controller.keyUp(FunctionKey.Pattern)
     }
 
     private companion object {
