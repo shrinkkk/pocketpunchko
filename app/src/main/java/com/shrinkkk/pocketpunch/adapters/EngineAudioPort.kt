@@ -60,5 +60,9 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
         engine.setSwing(amount)
     }
 
+    override fun setSpeed(factor: Float) {
+        engine.setSpeed(factor)
+    }
+
     override fun playingPosition(): Float = engine.playingPosition()
 }
