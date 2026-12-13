@@ -32,6 +32,8 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
                     gain = it.playback.gain,
                     filter = it.playback.filter,
                     resonance = it.playback.resonance,
+                    gateSteps = it.gateSteps,
+                    retrigger = it.retrigger,
                 )
             },
         )
@@ -49,5 +51,5 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
         engine.setSwing(amount)
     }
 
-    override fun playingStep(): Int = engine.playingStep()
+    override fun playingPosition(): Float = engine.playingPosition()
 }
