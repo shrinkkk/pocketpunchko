@@ -3,6 +3,8 @@ package com.shrinkkk.pocketpunch.model
 /**
  * One sound placed on a step: which slot and key, plus the tone and filter
  * settings it was entered with. Trim is not stored; it always follows the sound.
+ * [lengthSteps] cuts the note after that many steps (0 lets it play out);
+ * [retrigger] plays it that many times within its step.
  */
 data class Note(
     val slot: Int,
@@ -11,6 +13,8 @@ data class Note(
     val volume: Float,
     val filter: Float,
     val resonance: Float,
+    val lengthSteps: Int = 0,
+    val retrigger: Int = 1,
 ) {
     /** The sound's settings with this note's stored values on top. */
     fun applyTo(params: SoundParams): SoundParams =
@@ -44,12 +48,16 @@ data class Pattern(val steps: List<Step> = List(STEPS) { Step() }) {
         require(steps.size == STEPS) { "A pattern has $STEPS steps" }
     }
 
-    /**
-     * Write-mode key press: a step that already has a note from [note]'s slot
-     * loses it; otherwise the note is added.
-     */
-    fun toggle(step: Int, note: Note): Pattern = update(step) {
-        if (it.has(note.slot)) it.without(note.slot) else it.with(note)
+    fun noteAt(step: Int, slot: Int): Note? = steps[step].notes.firstOrNull { it.slot == slot }
+
+    /** Puts [note] on [step], replacing any note from the same slot. */
+    fun place(step: Int, note: Note): Pattern = update(step) { it.with(note) }
+
+    fun remove(step: Int, slot: Int): Pattern = update(step) { it.without(slot) }
+
+    /** Changes [slot]'s note on [step]; does nothing if there isn't one. */
+    fun editNote(step: Int, slot: Int, transform: (Note) -> Note): Pattern = update(step) { current ->
+        Step(current.notes.map { if (it.slot == slot) transform(it) else it })
     }
 
     /** Indexes (0..15) of the steps that play [slot]. */
