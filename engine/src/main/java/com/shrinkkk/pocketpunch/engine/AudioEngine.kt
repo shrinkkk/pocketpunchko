@@ -80,6 +80,9 @@ class AudioEngine : AutoCloseable {
     /** 0 is straight, 1 is the strongest shuffle. */
     fun setSwing(amount: Float): Boolean = nativeSetSwing(requireHandle(), amount)
 
+    /** 1 normal, 0.5 half-time, 2 double-time; note lengths and retriggers follow. */
+    fun setSpeed(speed: Float): Boolean = nativeSetSpeed(requireHandle(), speed)
+
     /**
      * The playhead: step (0..15) plus progress through it, e.g. 4.5 is halfway
      * through the fifth step; -1 when stopped. Cheap enough to call every frame.
@@ -150,6 +153,8 @@ class AudioEngine : AutoCloseable {
     private external fun nativeSetTempo(handle: Long, bpm: Float): Boolean
 
     private external fun nativeSetSwing(handle: Long, amount: Float): Boolean
+
+    private external fun nativeSetSpeed(handle: Long, speed: Float): Boolean
 
     private external fun nativePlayingPosition(handle: Long): Float
 

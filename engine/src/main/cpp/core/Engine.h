@@ -47,6 +47,8 @@ public:
     bool setPlaying(bool playing);
     bool setTempo(float bpm);
     bool setSwing(float amount);
+    /** 1 normal, 0.5 half-time, 2 double-time; gates and retriggers follow. */
+    bool setSpeed(float speed);
 
     /**
      * Where the playhead is: step index plus progress through it (e.g. 4.5 is

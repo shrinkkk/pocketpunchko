@@ -31,7 +31,8 @@ struct TriggerParams {
     int32_t chokeId() const { return choke >= 0 ? choke : slot; }
 };
 
-enum class CommandType : uint8_t { SetSample, Trigger, SetPattern, SetChain, SetPlaying, SetTempo, SetSwing };
+enum class CommandType : uint8_t { SetSample, Trigger, SetPattern, SetChain, SetPlaying, SetTempo, SetSwing,
+                                   SetSpeed };
 
 /** A message from the control thread to the audio thread. */
 struct Command {
@@ -40,7 +41,7 @@ struct Command {
     Sample* sample = nullptr;         // SetSample: ownership passes to the audio thread
     PatternData* pattern = nullptr;   // SetPattern: likewise
     ChainData* chain = nullptr;       // SetChain: likewise
-    float value = 0.0f;               // SetPlaying (0/1), SetTempo (bpm), SetSwing (0..1)
+    float value = 0.0f;  // SetPlaying (0/1), SetTempo (bpm), SetSwing (0..1), SetSpeed (factor)
     TriggerParams trigger;
 };
 

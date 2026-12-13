@@ -62,6 +62,26 @@ void fullSwingDelaysOffBeatsByHalfAStep() {
           "full swing moves every second step half a step later");
 }
 
+void halfSpeedDoublesEveryStep() {
+    Sequencer sequencer;
+    sequencer.prepare(kRate);
+    sequencer.setTempo(120.0f);
+    sequencer.setSpeed(0.5f);
+    sequencer.setPlaying(true);
+    check(stepStarts(sequencer, 3) == std::vector<int32_t>{0, 12000, 24000},
+          "half speed at 120 bpm: steps 12000 frames apart");
+}
+
+void doubleSpeedHalvesEveryStep() {
+    Sequencer sequencer;
+    sequencer.prepare(kRate);
+    sequencer.setTempo(120.0f);
+    sequencer.setSpeed(2.0f);
+    sequencer.setPlaying(true);
+    check(stepStarts(sequencer, 3) == std::vector<int32_t>{0, 3000, 6000},
+          "double speed at 120 bpm: steps 3000 frames apart");
+}
+
 /** An engine with [sample] in slot 0 and [note] on step 1, rendered for [frames]. */
 std::vector<float> renderPattern(std::vector<float> sample, TriggerParams note, int32_t frames,
                                  float* positionAfter = nullptr) {
@@ -295,6 +315,8 @@ void playheadReportsProgressThroughTheStep() {
 int main() {
     stepsAreSixteenthNotes();
     fullSwingDelaysOffBeatsByHalfAStep();
+    halfSpeedDoublesEveryStep();
+    doubleSpeedHalvesEveryStep();
     retriggerRestartsTheSoundWithinTheStep();
     gateCutsTheNoteAfterItsSteps();
     ungatedNotePlaysOn();

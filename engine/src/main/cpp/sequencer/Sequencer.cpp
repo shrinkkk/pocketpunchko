@@ -9,6 +9,7 @@ constexpr double kSecondsPerMinute = 60.0;
 constexpr double kStepsPerBeat = 4.0;
 constexpr double kMaxSwingDelay = 0.5;  // full swing delays an off-beat by half a step
 constexpr float kMinBpm = 20.0f;
+constexpr float kMinSpeed = 0.125f;
 }  // namespace
 
 void Sequencer::setPlaying(bool playing) {
@@ -40,7 +41,8 @@ float Sequencer::stepProgress() const {
 }
 
 double Sequencer::baseStepFrames() const {
-    return sampleRate_ * kSecondsPerMinute / std::max(bpm_, kMinBpm) / kStepsPerBeat;
+    return sampleRate_ * kSecondsPerMinute / std::max(bpm_, kMinBpm) / kStepsPerBeat /
+           std::max(speed_, kMinSpeed);
 }
 
 double Sequencer::stepInterval(int32_t step) const {

@@ -138,6 +138,12 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetChain(JNIEnv* env, job
     return fromHandle(handle)->engine.setChain(std::move(chain)) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetSpeed(JNIEnv*, jobject, jlong handle,
+                                                                 jfloat speed) {
+    return fromHandle(handle)->engine.setSpeed(speed) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativePlayingPattern(JNIEnv*, jobject,
                                                                        jlong handle) {

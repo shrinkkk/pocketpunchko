@@ -122,6 +122,14 @@ bool Engine::setSwing(float amount) {
     return send(command);
 }
 
+bool Engine::setSpeed(float speed) {
+    if (speed <= 0.0f) return false;
+    Command command;
+    command.type = CommandType::SetSpeed;
+    command.value = speed;
+    return send(command);
+}
+
 bool Engine::send(const Command& command) {
     collectGarbage();
     return commands_.push(command);
@@ -268,6 +276,9 @@ void Engine::handle(const Command& command) {
             break;
         case CommandType::SetSwing:
             sequencer_.setSwing(command.value);
+            break;
+        case CommandType::SetSpeed:
+            sequencer_.setSpeed(command.value);
             break;
     }
 }
