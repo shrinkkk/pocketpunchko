@@ -31,11 +31,14 @@ import com.shrinkkk.pocketpunch.device.input.DeviceAction.StopRecording
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.ToggleWrite
 import com.shrinkkk.pocketpunch.device.input.DeviceAction.TogglePlay
 import com.shrinkkk.pocketpunch.model.Note
+import com.shrinkkk.pocketpunch.model.NoteMatch
 import com.shrinkkk.pocketpunch.model.Pattern
 import com.shrinkkk.pocketpunch.model.SlotKind
 import com.shrinkkk.pocketpunch.model.Slots
 import com.shrinkkk.pocketpunch.model.Sound
 import com.shrinkkk.pocketpunch.model.SoundParams
+import com.shrinkkk.pocketpunch.model.inSlot
+import com.shrinkkk.pocketpunch.model.sameSound
 import kotlin.math.roundToInt
 
 /**
@@ -72,6 +75,9 @@ class DeviceController(
     private var playPosition = -1f
     private var patternDirty = true
 
+    /** Drum slots play several of their sounds at once (on), or one at a time like the device. */
+    private var drumLayering = true
+
     /** Write mode: steps being held, by index, in the order pressed. */
     private val heldSteps = LinkedHashMap<Int, StepHold>()
 
@@ -81,7 +87,8 @@ class DeviceController(
     /** Knob values recorded while write is held during playback. */
     private val recordedKnobs = HashMap<Knob, Float>()
 
-    private class StepHold(val pressedAt: Long, val wasFilled: Boolean) {
+    /** A step held in write mode; [key] says which of the slot's sounds it is about. */
+    private class StepHold(val pressedAt: Long, val wasFilled: Boolean, var key: Int) {
         var edited = false
         var copied = false
         var showingLength = false
@@ -97,6 +104,13 @@ class DeviceController(
         audio.setTempo(bpm.toFloat())
         audio.setSwing(swing)
         showSelected()
+        publish()
+    }
+
+    fun setDrumLayering(on: Boolean) {
+        if (drumLayering == on) return
+        drumLayering = on
+        patternDirty = true
         publish()
     }
 
@@ -217,7 +231,7 @@ class DeviceController(
         val sound = sounds[slot]
         if (sound != null) {
             lastKey[slot] = key
-            audio.play(slot, Playback.of(slot, key, sound, sound.params, masterVolume))
+            audio.play(slot, Playback.of(slot, key, sound, sound.params, masterVolume, chokeFor(slot, key)))
             pulse++
             copiedNote = null // a newly played sound is what new steps get now
         }
@@ -227,11 +241,24 @@ class DeviceController(
     /** Plays a stored note as it will sound in the pattern. */
     private fun preview(note: Note) {
         val sound = sounds[note.slot] ?: return
-        audio.play(note.slot, Playback.of(note.slot, note.key, sound, note.applyTo(sound.params), masterVolume))
+        val choke = chokeFor(note.slot, note.key)
+        audio.play(note.slot, Playback.of(note.slot, note.key, sound, note.applyTo(sound.params), masterVolume, choke))
         pulse++
     }
 
     private fun currentPattern(): Pattern = patterns[pattern - 1]
+
+    // ---- What counts as "the same sound"
+
+    /** Whether [slot]'s sounds can play together. */
+    private fun layers(slot: Int): Boolean = drumLayering && Slots.kindOf(slot) == SlotKind.Drum
+
+    /** The notes a new note of [slot]/[key] replaces, and a step press toggles. */
+    private fun soundMatch(slot: Int, key: Int): NoteMatch = if (layers(slot)) sameSound(slot, key) else inSlot(slot)
+
+    /** Layering drum sounds each get their own choke id; everything else chokes by slot. */
+    private fun chokeFor(slot: Int, key: Int): Int =
+        if (layers(slot)) slot * Slots.KEYS + key else Playback.CHOKE_BY_SLOT
 
     private fun setPattern(edited: Pattern) {
         patterns[pattern - 1] = edited
@@ -248,25 +275,30 @@ class DeviceController(
     private fun pressStep(index: Int) {
         val slot = selectedSlot
         val sound = sounds[slot] ?: return
-        val filled = currentPattern().noteAt(index, slot) != null
-        if (!filled) {
-            val note = copiedNote?.takeIf { it.slot == slot } ?: Note.of(slot, lastKey[slot], sound.params)
-            setPattern(currentPattern().place(index, note))
-        }
-        heldSteps[index] = StepHold(clock(), wasFilled = filled)
+        val note = copiedNote?.takeIf { it.slot == slot } ?: Note.of(slot, lastKey[slot], sound.params)
+        val match = soundMatch(slot, note.key)
+        val filled = currentPattern().noteAt(index, match) != null
+        if (!filled) setPattern(currentPattern().place(index, note, match))
+        heldSteps[index] = StepHold(clock(), wasFilled = filled, key = note.key)
     }
 
     private fun releaseStep(index: Int) {
         val hold = heldSteps.remove(index) ?: return
-        if (hold.wasFilled && !hold.edited && !hold.copied) setPattern(currentPattern().remove(index, selectedSlot))
+        if (hold.wasFilled && !hold.edited && !hold.copied) {
+            setPattern(currentPattern().remove(index, soundMatch(selectedSlot, hold.key)))
+        }
     }
+
+    /** The note a held step is about, if it is still there. */
+    private fun heldNoteAt(index: Int, hold: StepHold): Note? =
+        currentPattern().noteAt(index, soundMatch(selectedSlot, hold.key))
 
     /** Holding a step for a moment copies it: CPY, and new steps reuse it. */
     private fun copyLongHeldSteps(): Boolean {
         var copiedAny = false
         for ((index, hold) in heldSteps) {
             if (hold.copied || clock() - hold.pressedAt < HOLD_TO_COPY_MS) continue
-            val note = currentPattern().noteAt(index, selectedSlot) ?: continue
+            val note = heldNoteAt(index, hold) ?: continue
             hold.copied = true
             copiedNote = note
             show("CPY")
@@ -282,17 +314,18 @@ class DeviceController(
     private fun editStep(index: Int, knob: Knob, value: Float) {
         val hold = heldSteps[index] ?: return
         val slot = selectedSlot
-        val note = currentPattern().noteAt(index, slot) ?: return
+        val note = heldNoteAt(index, hold) ?: return
+        val match = soundMatch(slot, hold.key)
         hold.edited = true
         when (Slots.kindOf(slot)) {
             SlotKind.Melodic -> when (knob) {
                 Knob.A -> {
-                    setPattern(currentPattern().editNote(index, slot) { it.copy(pitch = value) })
+                    setPattern(currentPattern().editNotes(index, match) { it.copy(pitch = value) })
                     show("Ptc", LcdBar.FromCentre(value * 2 - 1))
                 }
                 Knob.B -> {
                     val steps = 1 + (value * (Pattern.STEPS - 1)).roundToInt()
-                    setPattern(currentPattern().editNote(index, slot) { it.copy(lengthSteps = steps) })
+                    setPattern(currentPattern().editNotes(index, match) { it.copy(lengthSteps = steps) })
                     hold.showingLength = true
                     show("L ${(steps - 1).toString(HEX).uppercase()}")
                 }
@@ -300,8 +333,11 @@ class DeviceController(
             SlotKind.Drum -> if (knob == Knob.A) {
                 val key = 1 + (value * (Slots.KEYS - 1)).roundToInt()
                 if (key != note.key) {
-                    setPattern(currentPattern().editNote(index, slot) { it.copy(key = key) })
-                    if (!playing) preview(note.copy(key = key))
+                    val moved = note.copy(key = key)
+                    setPattern(currentPattern().remove(index, match).place(index, moved, soundMatch(slot, key)))
+                    hold.key = key
+                    lastKey[slot] = key // keep showing the steps of the sound being edited
+                    if (!playing) preview(moved)
                 }
                 show(soundCode(slot, key))
             }
@@ -311,15 +347,15 @@ class DeviceController(
     /** Held step + bpm: hit the note 1, 2, 3, 4, 6 or 8 times within its step. */
     private fun cycleRetrigger(index: Int) {
         val hold = heldSteps[index] ?: return
-        val note = currentPattern().noteAt(index, selectedSlot) ?: return
+        val note = heldNoteAt(index, hold) ?: return
         hold.edited = true
         val next = RETRIGGERS[(RETRIGGERS.indexOf(note.retrigger) + 1) % RETRIGGERS.size]
-        setPattern(currentPattern().editNote(index, selectedSlot) { it.copy(retrigger = next) })
+        setPattern(currentPattern().editNotes(index, soundMatch(selectedSlot, hold.key)) { it.copy(retrigger = next) })
         show("tr$next")
     }
 
     /** The held step's note for the selected sound, if any (the last one pressed). */
-    private fun heldNote(): Note? = heldSteps.keys.lastOrNull()?.let { currentPattern().noteAt(it, selectedSlot) }
+    private fun heldNote(): Note? = heldSteps.entries.lastOrNull()?.let { heldNoteAt(it.key, it.value) }
 
     // ---- Recording while playing (phase 8)
 
@@ -342,7 +378,7 @@ class DeviceController(
             lastKey[slot] = key
             show(soundCode(slot, key))
         }
-        setPattern(currentPattern().place(nearest, Note.of(slot, key, sound.params)))
+        setPattern(currentPattern().place(nearest, Note.of(slot, key, sound.params), soundMatch(slot, key)))
     }
 
     /** write held + knob while playing: the value goes into every step that passes. */
@@ -357,7 +393,7 @@ class DeviceController(
         if (recordedKnobs.isEmpty() || !playing || !interpreter.isHeld(FunctionKey.Write)) return
         var edited = currentPattern()
         for ((knob, value) in recordedKnobs) {
-            edited = edited.editNote(step, selectedSlot) { it.withKnob(page, knob, value) }
+            edited = edited.editNotes(step, inSlot(selectedSlot)) { it.withKnob(page, knob, value) }
         }
         setPattern(edited)
     }
@@ -466,7 +502,7 @@ class DeviceController(
     private fun publish() {
         if (patternDirty) {
             patternDirty = false
-            audio.setPattern(PatternCompiler.compile(currentPattern(), sounds, masterVolume))
+            audio.setPattern(PatternCompiler.compile(currentPattern(), sounds, masterVolume, ::chokeFor))
         }
         uiState = render()
         onChange(uiState)
@@ -551,9 +587,10 @@ class DeviceController(
     }
 
     private fun litSteps(): Iterable<Int> {
-        val (index, hold) = heldSteps.entries.lastOrNull()?.toPair() ?: return currentPattern().stepsWith(selectedSlot)
-        val length = currentPattern().noteAt(index, selectedSlot)?.lengthSteps ?: 0
-        if (!hold.showingLength || length == 0) return currentPattern().stepsWith(selectedSlot)
+        val sameSteps = currentPattern().stepsWith(soundMatch(selectedSlot, lastKey[selectedSlot]))
+        val (index, hold) = heldSteps.entries.lastOrNull()?.toPair() ?: return sameSteps
+        val length = heldNoteAt(index, hold)?.lengthSteps ?: 0
+        if (!hold.showingLength || length == 0) return sameSteps
         return index until minOf(Pattern.STEPS, index + length)
     }
 

@@ -17,6 +17,7 @@ private data class Played(val slot: Int, val start: Int, val length: Int, val se
 /** Records what the controller asks of the engine. */
 private class FakeAudio : AudioPort {
     val played = mutableListOf<Played>()
+    val playedChokes = mutableListOf<Int>()
     var sentPattern: List<ScheduledNote> = emptyList()
     var sequencerRunning = false
     var sentTempo = 0f
@@ -25,6 +26,7 @@ private class FakeAudio : AudioPort {
 
     override fun play(slot: Int, playback: Playback) {
         played += Played(slot, playback.start, playback.length, playback.semitones, playback.gain)
+        playedChokes += playback.choke
     }
 
     override fun setPattern(notes: List<ScheduledNote>) {
@@ -559,6 +561,80 @@ class DeviceControllerTest {
         controller.tick() // released: step 5 unchanged
         val gains = audio.sentPattern.sortedBy { it.step }.map { it.playback.gain }
         assertEquals(listOf(2f, 2f, 1f), gains)
+    }
+
+    // Drum layering
+
+    /** Plays [key] on the selected slot outside write mode, then returns to write mode. */
+    private fun playThenWrite(key: Int) {
+        tap(Write)
+        tap(NumberKey(key))
+        tap(Write)
+    }
+
+    @Test
+    fun drumSoundsFromOneSlotLayerOnAStep() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1)) // kick on step 1
+        playThenWrite(13) // short kick
+        tap(NumberKey(1)) // also on step 1
+        val notes = audio.sentPattern.filter { it.step == 0 }
+        assertEquals(listOf(0, 1200), notes.map { it.playback.start })
+        assertEquals(2, notes.map { it.playback.choke }.distinct().size)
+    }
+
+    @Test
+    fun pressingALitStepRemovesOnlyThatDrumSound() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1))
+        playThenWrite(13)
+        tap(NumberKey(1))
+        tap(NumberKey(1)) // removes the short kick, keeps the kick
+        assertEquals(listOf(0), audio.sentPattern.map { it.playback.start })
+    }
+
+    @Test
+    fun writeModeLightsTheStepsOfTheLastPlayedDrumSound() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1))
+        playThenWrite(13)
+        tap(NumberKey(5))
+        assertEquals(LedState.On, state.ledFor(NumberKey(5)))
+        assertEquals(LedState.Off, state.ledFor(NumberKey(1))) // the kick's step, not this sound's
+    }
+
+    @Test
+    fun withLayeringOffADrumSlotPlaysOneSoundAtATime() {
+        controller.setDrumLayering(false)
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1))
+        playThenWrite(13)
+        tap(NumberKey(1)) // the step already has slot 9: removes it, like the device
+        assertTrue(audio.sentPattern.isEmpty())
+        tap(NumberKey(1))
+        assertEquals(listOf(1200), audio.sentPattern.map { it.playback.start })
+        assertTrue(audio.sentPattern.all { it.playback.choke == Playback.CHOKE_BY_SLOT })
+    }
+
+    @Test
+    fun layeredDrumSoundsGetTheirOwnChokeAndMelodicSoundsChokeBySlot() {
+        selectSlot(9)
+        tap(NumberKey(3))
+        selectSlot(1)
+        assertEquals(listOf(9 * 16 + 1, 9 * 16 + 3, Playback.CHOKE_BY_SLOT), audio.playedChokes)
+    }
+
+    @Test
+    fun turningLayeringOffRechokesThePattern() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1))
+        controller.setDrumLayering(false)
+        assertEquals(Playback.CHOKE_BY_SLOT, audio.sentPattern.single().playback.choke)
     }
 
     private companion object {

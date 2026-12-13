@@ -10,14 +10,23 @@ class PatternTest {
     @Test
     fun placeAddsAndRemoveTakesAway() {
         val placed = Pattern().place(0, note(9))
-        assertEquals(note(9), placed.noteAt(0, 9))
-        assertNull(placed.remove(0, 9).noteAt(0, 9))
+        assertEquals(note(9), placed.noteAt(0, inSlot(9)))
+        assertNull(placed.remove(0, inSlot(9)).noteAt(0, inSlot(9)))
     }
 
     @Test
-    fun placeReplacesTheSameSlotsNote() {
+    fun byDefaultANewNoteReplacesItsSlotsNote() {
         val pattern = Pattern().place(0, note(9, key = 1)).place(0, note(9, key = 5))
         assertEquals(listOf(note(9, key = 5)), pattern.steps[0].notes)
+    }
+
+    @Test
+    fun replacingOnlyTheSameSoundLetsASlotLayer() {
+        val pattern = Pattern()
+            .place(0, note(9, key = 1), sameSound(9, 1))
+            .place(0, note(9, key = 5), sameSound(9, 5))
+            .place(0, note(9, key = 1), sameSound(9, 1))
+        assertEquals(listOf(note(9, key = 5), note(9, key = 1)), pattern.steps[0].notes)
     }
 
     @Test
@@ -27,33 +36,33 @@ class PatternTest {
     }
 
     @Test
-    fun editNoteChangesOnlyThatSlot() {
-        val pattern = Pattern().place(2, note(9)).place(2, note(10)).editNote(2, 9) { it.copy(retrigger = 4) }
-        assertEquals(4, pattern.noteAt(2, 9)?.retrigger)
-        assertEquals(1, pattern.noteAt(2, 10)?.retrigger)
+    fun aStepHoldsAtMostEightNotesDroppingTheOldest() {
+        val step = (1..9).fold(Step()) { acc, slot -> acc.with(note(slot)) }
+        assertEquals((2..9).toList(), step.notes.map { it.slot })
     }
 
     @Test
-    fun editNoteWithoutANoteChangesNothing() {
-        assertEquals(Pattern(), Pattern().editNote(3, 9) { it.copy(key = 2) })
+    fun removeTakesOnlyMatchingNotes() {
+        val pattern = Pattern().place(0, note(9, 1), sameSound(9, 1)).place(0, note(9, 2), sameSound(9, 2))
+        assertEquals(listOf(note(9, 2)), pattern.remove(0, sameSound(9, 1)).steps[0].notes)
     }
 
     @Test
-    fun aStepHoldsAtMostFourNotesDroppingTheOldest() {
-        val step = (1..5).fold(Step()) { acc, slot -> acc.with(note(slot)) }
-        assertEquals(listOf(2, 3, 4, 5), step.notes.map { it.slot })
+    fun editNotesChangesOnlyMatches() {
+        val pattern = Pattern().place(2, note(9)).place(2, note(10)).editNotes(2, inSlot(9)) { it.copy(retrigger = 4) }
+        assertEquals(4, pattern.noteAt(2, inSlot(9))?.retrigger)
+        assertEquals(1, pattern.noteAt(2, inSlot(10))?.retrigger)
     }
 
     @Test
-    fun withReplacesTheSameSlot() {
-        val step = Step().with(note(9, key = 1)).with(note(9, key = 2))
-        assertEquals(listOf(note(9, key = 2)), step.notes)
+    fun editNotesWithoutAMatchChangesNothing() {
+        assertEquals(Pattern(), Pattern().editNotes(3, inSlot(9)) { it.copy(key = 2) })
     }
 
     @Test
-    fun stepsWithFindsASlot() {
+    fun stepsWithFindsMatches() {
         val pattern = Pattern().place(0, note(9)).place(12, note(9)).place(4, note(10))
-        assertEquals(setOf(0, 12), pattern.stepsWith(9))
+        assertEquals(setOf(0, 12), pattern.stepsWith(inSlot(9)))
     }
 
     @Test
