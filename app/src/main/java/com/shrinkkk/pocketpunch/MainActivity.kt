@@ -31,11 +31,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private val audioEngine = AudioEngine()
-    private var uiState by mutableStateOf(DeviceUiState())
-    private var settings by mutableStateOf(AppSettings())
-    private var showSettings by mutableStateOf(false)
-    private val controller = DeviceController(
+    private val audioEngine: AudioEngine = AudioEngine()
+    private var uiState: DeviceUiState by mutableStateOf(DeviceUiState())
+    private var settings: AppSettings by mutableStateOf(AppSettings())
+    private var showSettings: Boolean by mutableStateOf(false)
+    // Explicit types: the controller's callback and the autosaver refer to each other.
+    private val controller: DeviceController = DeviceController(
         audio = EngineAudioPort(audioEngine),
         battery = AndroidBatteryGauge(this),
         onChange = { state ->
@@ -43,8 +44,8 @@ class MainActivity : ComponentActivity() {
             autosaver.onChanged()
         },
     )
-    private val store by lazy { ProjectStore(File(filesDir, PROJECT_DIRECTORY)) }
-    private val autosaver by lazy { Autosaver(store, lifecycleScope, controller::snapshot) }
+    private val store: ProjectStore by lazy { ProjectStore(File(filesDir, PROJECT_DIRECTORY)) }
+    private val autosaver: Autosaver by lazy { Autosaver(store, lifecycleScope) { controller.snapshot() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
