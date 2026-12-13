@@ -6,6 +6,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,8 @@ import com.shrinkkk.pocketpunch.device.DeviceUiState
 import com.shrinkkk.pocketpunch.engine.AudioEngine
 import com.shrinkkk.pocketpunch.kit.StarterKitLoader
 import com.shrinkkk.pocketpunch.kit.toSounds
+import com.shrinkkk.pocketpunch.settings.AppSettings
+import com.shrinkkk.pocketpunch.settings.SettingsSheet
 import com.shrinkkk.pocketpunch.ui.device.DeviceScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -27,6 +30,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val audioEngine = AudioEngine()
     private var uiState by mutableStateOf(DeviceUiState())
+    private var settings by mutableStateOf(AppSettings())
+    private var showSettings by mutableStateOf(false)
     private val controller = DeviceController(
         audio = EngineAudioPort(audioEngine),
         battery = AndroidBatteryGauge(this),
@@ -44,14 +49,29 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 while (true) withFrameNanos { controller.tick() }
             }
-            DeviceScreen(
-                state = uiState,
-                onKeyDown = controller::keyDown,
-                onKeyUp = controller::keyUp,
-                onKnobChange = controller::knobTurned,
-            )
+            Box {
+                DeviceScreen(
+                    state = uiState,
+                    onKeyDown = controller::keyDown,
+                    onKeyUp = controller::keyUp,
+                    onKnobChange = controller::knobTurned,
+                    onLcdLongPress = { showSettings = true },
+                )
+                if (showSettings) {
+                    SettingsSheet(
+                        settings = settings,
+                        onChange = ::applySettings,
+                        onClose = { showSettings = false },
+                    )
+                }
+            }
         }
         lifecycleScope.launch { loadStarterKit() }
+    }
+
+    private fun applySettings(changed: AppSettings) {
+        settings = changed
+        controller.setDrumLayering(changed.drumLayering)
     }
 
     // Audio runs only while the app is visible, like the device's screen being on.

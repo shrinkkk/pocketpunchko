@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PocketPunch</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_done">Done</string>
+    <string name="setting_drum_layering">Drum layering</string>
+    <string name="setting_drum_layering_description">Sounds in the same drum slot can play together. Off: a drum slot plays one sound at a time, like the original device.</string>
 </resources>

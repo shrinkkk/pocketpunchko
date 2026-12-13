@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,13 +25,16 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -48,7 +52,8 @@ import com.shrinkkk.pocketpunch.device.PageIcon
 
 /**
  * The whole device: wordmark, LCD, knobs and the 23 keys. Draws [state] and
- * reports touches; it holds no behaviour of its own.
+ * reports touches; it holds no behaviour of its own. A long press on the LCD
+ * calls [onLcdLongPress] (the app opens its settings there).
  */
 @Composable
 fun DeviceScreen(
@@ -57,7 +62,9 @@ fun DeviceScreen(
     onKeyUp: (DeviceKey) -> Unit,
     onKnobChange: (Knob, Float) -> Unit,
     modifier: Modifier = Modifier,
+    onLcdLongPress: () -> Unit = {},
 ) {
+    val currentOnLcdLongPress by rememberUpdatedState(onLcdLongPress)
     val blinkPhase = rememberInfiniteTransition(label = "led blink").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -86,7 +93,13 @@ fun DeviceScreen(
                 .padding(boardWidth * BOARD_PADDING),
         ) {
             Wordmark(Modifier.fillMaxWidth().height(boardWidth * WORDMARK_HEIGHT))
-            Lcd(state.lcd, Modifier.fillMaxWidth().aspectRatio(LCD_ASPECT))
+            Lcd(
+                state.lcd,
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(LCD_ASPECT)
+                    .pointerInput(Unit) { detectTapGestures(onLongPress = { currentOnLcdLongPress() }) },
+            )
             Spacer(Modifier.height(boardWidth * LCD_GAP))
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 SectionLabels(Modifier.fillMaxHeight().width(boardWidth * LABEL_COLUMN))

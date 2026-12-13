@@ -17,6 +17,7 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
             gain = playback.gain,
             filter = playback.filter,
             resonance = playback.resonance,
+            choke = playback.choke,
         )
     }
 
@@ -34,6 +35,7 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
                     resonance = it.playback.resonance,
                     gateSteps = it.gateSteps,
                     retrigger = it.retrigger,
+                    choke = it.playback.choke,
                 )
             },
         )
