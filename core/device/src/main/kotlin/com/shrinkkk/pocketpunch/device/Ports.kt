@@ -14,12 +14,25 @@ interface AudioPort {
     /** 0 straight .. 1 strongest shuffle. */
     fun setSwing(amount: Float)
 
-    /** The step now playing, or -1 when stopped. Polled once per screen frame. */
-    fun playingStep(): Int
+    /**
+     * The playhead: step (0–15) plus progress through it, e.g. 4.5 is halfway
+     * through the fifth step; -1 when stopped. Polled once per screen frame.
+     */
+    fun playingPosition(): Float
 }
 
-/** One note of the current pattern, ready for the engine. */
-data class ScheduledNote(val step: Int, val slot: Int, val playback: Playback)
+/**
+ * One note of the current pattern, ready for the engine. [gateSteps] cuts it
+ * after that many steps (0 lets it play out); [retrigger] hits it that many
+ * times within its step.
+ */
+data class ScheduledNote(
+    val step: Int,
+    val slot: Int,
+    val playback: Playback,
+    val gateSteps: Int = 0,
+    val retrigger: Int = 1,
+)
 
 /** Battery level, 0–100. */
 fun interface BatteryGauge {

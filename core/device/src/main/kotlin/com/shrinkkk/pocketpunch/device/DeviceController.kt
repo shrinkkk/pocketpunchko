@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 /**
  * The device's behaviour: takes key and knob events, drives the engine through
  * [audio], and publishes what the screen and LEDs show through [onChange].
- * Call [tick] once per screen frame so the playhead can be shown.
+ * Call [tick] once per screen frame: it follows the playhead and notices held keys.
  *
  * Actions that later phases implement (sampling, effects, copying, chains)
  * already show their code on the screen but don't change anything yet.
@@ -50,6 +50,7 @@ class DeviceController(
     private val audio: AudioPort,
     private val battery: BatteryGauge,
     private val onChange: (DeviceUiState) -> Unit,
+    private val clock: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
     private val interpreter = ChordInterpreter()
     private var sounds: Map<Int, Sound> = emptyMap()
@@ -68,7 +69,23 @@ class DeviceController(
     private var batteryPending = false
     private val patterns = MutableList(Pattern.COUNT) { Pattern() }
     private var playStep = -1
+    private var playPosition = -1f
     private var patternDirty = true
+
+    /** Write mode: steps being held, by index, in the order pressed. */
+    private val heldSteps = LinkedHashMap<Int, StepHold>()
+
+    /** A step copied by holding it; new steps reuse it until another sound is played. */
+    private var copiedNote: Note? = null
+
+    /** Knob values recorded while write is held during playback. */
+    private val recordedKnobs = HashMap<Knob, Float>()
+
+    private class StepHold(val pressedAt: Long, val wasFilled: Boolean) {
+        var edited = false
+        var copied = false
+        var showingLength = false
+    }
 
     var uiState: DeviceUiState = render()
         private set
@@ -83,13 +100,17 @@ class DeviceController(
         publish()
     }
 
-    /** Follows the engine's playhead; cheap when nothing changed. */
+    /** Follows the playhead and long presses; cheap when nothing changed. */
     fun tick() {
-        val step = audio.playingStep()
+        playPosition = audio.playingPosition()
+        val step = if (playPosition < 0) -1 else playPosition.toInt() % Pattern.STEPS
+        var changed = copyLongHeldSteps()
         if (step != playStep) {
             playStep = step
-            publish()
+            if (step >= 0) applyRecordedKnobs(step)
+            changed = true
         }
+        if (changed) publish()
     }
 
     fun keyDown(key: DeviceKey) {
@@ -99,6 +120,7 @@ class DeviceController(
 
     fun keyUp(key: DeviceKey) {
         interpreter.keyUp(key).forEach(::handle)
+        if (key == FunctionKey.Write) recordedKnobs.clear()
         if (batteryPending && (key == FunctionKey.Sound || key == FunctionKey.Bpm)) {
             batteryPending = false
             show("${battery.percent()}")
@@ -113,11 +135,18 @@ class DeviceController(
 
     private fun handle(action: DeviceAction) {
         when (action) {
-            is NumberPressed -> if (writeMode) toggleStep(action.number - 1) else play(selectedSlot, action.number)
-            is NumberReleased -> Unit
+            is NumberPressed -> if (writeMode) pressStep(action.number - 1) else play(selectedSlot, action.number)
+            is NumberReleased -> if (writeMode) releaseStep(action.number - 1)
             is SelectSound -> selectSound(action.slot)
             is KnobTurned -> turnKnob(action.knob, action.value)
-            is StepKnob -> if (!writeMode) turnKnob(action.knob, action.value) // step editing: phase 7
+            is StepKnob -> if (writeMode) {
+                editStep(action.step - 1, action.knob, action.value)
+            } else {
+                turnKnob(action.knob, action.value)
+            }
+            is StepRetrigger -> if (writeMode) cycleRetrigger(action.step - 1)
+            is LiveNote -> liveNote(action.number)
+            is RecordKnob -> recordKnob(action.knob, action.value)
             CycleKnobPage -> {
                 page = page.next()
                 show(page.code)
@@ -152,6 +181,8 @@ class DeviceController(
             }
             ToggleWrite -> {
                 writeMode = !writeMode
+                heldSteps.clear()
+                copiedNote = null
                 if (writeMode) show("Edt") else showSelected()
             }
 
@@ -170,7 +201,6 @@ class DeviceController(
             is StartRecording, StopRecording -> Unit
             is EffectOn -> show("F${action.effect}")
             EffectOff -> showSelected()
-            is LiveNote, is RecordKnob, is StepRetrigger -> Unit // phases 7–8
         }
     }
 
@@ -189,22 +219,154 @@ class DeviceController(
             lastKey[slot] = key
             audio.play(slot, Playback.of(slot, key, sound, sound.params, masterVolume))
             pulse++
+            copiedNote = null // a newly played sound is what new steps get now
         }
         show(soundCode(slot, key))
     }
 
-    /**
-     * Write mode: the step gets the last sound played, with its current tone and
-     * filter settings. Pressing a step that already plays this sound removes it.
-     */
-    private fun toggleStep(index: Int) {
-        val slot = selectedSlot
-        val sound = sounds[slot] ?: return
-        patterns[pattern - 1] = currentPattern().toggle(index, Note.of(slot, lastKey[slot], sound.params))
-        patternDirty = true
+    /** Plays a stored note as it will sound in the pattern. */
+    private fun preview(note: Note) {
+        val sound = sounds[note.slot] ?: return
+        audio.play(note.slot, Playback.of(note.slot, note.key, sound, note.applyTo(sound.params), masterVolume))
+        pulse++
     }
 
     private fun currentPattern(): Pattern = patterns[pattern - 1]
+
+    private fun setPattern(edited: Pattern) {
+        patterns[pattern - 1] = edited
+        patternDirty = true
+    }
+
+    // ---- Write mode: entering and editing steps (phases 6–7)
+
+    /**
+     * An empty step gets the last sound played (or the copied step) at once. A
+     * step that already plays this sound is removed on release, unless it was
+     * held to copy or edit it.
+     */
+    private fun pressStep(index: Int) {
+        val slot = selectedSlot
+        val sound = sounds[slot] ?: return
+        val filled = currentPattern().noteAt(index, slot) != null
+        if (!filled) {
+            val note = copiedNote?.takeIf { it.slot == slot } ?: Note.of(slot, lastKey[slot], sound.params)
+            setPattern(currentPattern().place(index, note))
+        }
+        heldSteps[index] = StepHold(clock(), wasFilled = filled)
+    }
+
+    private fun releaseStep(index: Int) {
+        val hold = heldSteps.remove(index) ?: return
+        if (hold.wasFilled && !hold.edited && !hold.copied) setPattern(currentPattern().remove(index, selectedSlot))
+    }
+
+    /** Holding a step for a moment copies it: CPY, and new steps reuse it. */
+    private fun copyLongHeldSteps(): Boolean {
+        var copiedAny = false
+        for ((index, hold) in heldSteps) {
+            if (hold.copied || clock() - hold.pressedAt < HOLD_TO_COPY_MS) continue
+            val note = currentPattern().noteAt(index, selectedSlot) ?: continue
+            hold.copied = true
+            copiedNote = note
+            show("CPY")
+            copiedAny = true
+        }
+        return copiedAny
+    }
+
+    /**
+     * Held step + knob. Melodic: A pitch, B length in steps (shown as hex, L 0 = one
+     * step … L F = sixteen). Drum: A picks the slice; B does nothing.
+     */
+    private fun editStep(index: Int, knob: Knob, value: Float) {
+        val hold = heldSteps[index] ?: return
+        val slot = selectedSlot
+        val note = currentPattern().noteAt(index, slot) ?: return
+        hold.edited = true
+        when (Slots.kindOf(slot)) {
+            SlotKind.Melodic -> when (knob) {
+                Knob.A -> {
+                    setPattern(currentPattern().editNote(index, slot) { it.copy(pitch = value) })
+                    show("Ptc", LcdBar.FromCentre(value * 2 - 1))
+                }
+                Knob.B -> {
+                    val steps = 1 + (value * (Pattern.STEPS - 1)).roundToInt()
+                    setPattern(currentPattern().editNote(index, slot) { it.copy(lengthSteps = steps) })
+                    hold.showingLength = true
+                    show("L ${(steps - 1).toString(HEX).uppercase()}")
+                }
+            }
+            SlotKind.Drum -> if (knob == Knob.A) {
+                val key = 1 + (value * (Slots.KEYS - 1)).roundToInt()
+                if (key != note.key) {
+                    setPattern(currentPattern().editNote(index, slot) { it.copy(key = key) })
+                    if (!playing) preview(note.copy(key = key))
+                }
+                show(soundCode(slot, key))
+            }
+        }
+    }
+
+    /** Held step + bpm: hit the note 1, 2, 3, 4, 6 or 8 times within its step. */
+    private fun cycleRetrigger(index: Int) {
+        val hold = heldSteps[index] ?: return
+        val note = currentPattern().noteAt(index, selectedSlot) ?: return
+        hold.edited = true
+        val next = RETRIGGERS[(RETRIGGERS.indexOf(note.retrigger) + 1) % RETRIGGERS.size]
+        setPattern(currentPattern().editNote(index, selectedSlot) { it.copy(retrigger = next) })
+        show("tr$next")
+    }
+
+    /** The held step's note for the selected sound, if any (the last one pressed). */
+    private fun heldNote(): Note? = heldSteps.keys.lastOrNull()?.let { currentPattern().noteAt(it, selectedSlot) }
+
+    // ---- Recording while playing (phase 8)
+
+    /**
+     * write held + key: plays the sound and puts it on the nearest step. If that
+     * step is the next one, the sequencer plays it a moment later instead.
+     */
+    private fun liveNote(key: Int) {
+        val slot = selectedSlot
+        val sound = sounds[slot] ?: return
+        if (!playing || playPosition < 0) {
+            play(slot, key)
+            return
+        }
+        val current = playPosition.toInt() % Pattern.STEPS
+        val nearest = playPosition.roundToInt() % Pattern.STEPS
+        if (nearest == current) {
+            play(slot, key)
+        } else {
+            lastKey[slot] = key
+            show(soundCode(slot, key))
+        }
+        setPattern(currentPattern().place(nearest, Note.of(slot, key, sound.params)))
+    }
+
+    /** write held + knob while playing: the value goes into every step that passes. */
+    private fun recordKnob(knob: Knob, value: Float) {
+        turnKnob(knob, value)
+        if (!playing || page == KnobPage.Trim) return // trim can't be recorded
+        recordedKnobs[knob] = value
+        if (playStep >= 0) applyRecordedKnobs(playStep)
+    }
+
+    private fun applyRecordedKnobs(step: Int) {
+        if (recordedKnobs.isEmpty() || !playing || !interpreter.isHeld(FunctionKey.Write)) return
+        var edited = currentPattern()
+        for ((knob, value) in recordedKnobs) {
+            edited = edited.editNote(step, selectedSlot) { it.withKnob(page, knob, value) }
+        }
+        setPattern(edited)
+    }
+
+    private fun Note.withKnob(page: KnobPage, knob: Knob, value: Float): Note = when (page) {
+        KnobPage.Tone -> if (knob == Knob.A) copy(pitch = value) else copy(volume = value)
+        KnobPage.Filter -> if (knob == Knob.A) copy(filter = value) else copy(resonance = value)
+        KnobPage.Trim -> this
+    }
 
     private fun turnKnob(knob: Knob, value: Float) {
         when (page) {
@@ -334,6 +496,7 @@ class DeviceController(
         if (interpreter.isHeld(FunctionKey.Bpm)) {
             return if (knob == Knob.A) swing else (bpm - MIN_BPM).toFloat() / (MAX_BPM - MIN_BPM)
         }
+        if (writeMode) heldNote()?.let { note -> stepKnobPosition(note, knob)?.let { return it } }
         val sound = sounds[selectedSlot]
         val params = sound?.params ?: SoundParams()
         return when (page) {
@@ -350,6 +513,15 @@ class DeviceController(
         }
     }
 
+    /** Knob positions while a step is held in write mode; null leaves the knob to its page. */
+    private fun stepKnobPosition(note: Note, knob: Knob): Float? = when (Slots.kindOf(note.slot)) {
+        SlotKind.Melodic -> when (knob) {
+            Knob.A -> note.pitch
+            Knob.B -> if (note.lengthSteps == 0) 1f else (note.lengthSteps - 1f) / (Pattern.STEPS - 1)
+        }
+        SlotKind.Drum -> if (knob == Knob.A) (note.key - 1f) / (Slots.KEYS - 1) else null
+    }
+
     private fun leds(): Map<DeviceKey, LedState> {
         val leds = HashMap<DeviceKey, LedState>()
         FunctionKey.entries.filter(interpreter::isHeld).forEach { leds[it] = LedState.On }
@@ -364,10 +536,9 @@ class DeviceController(
             }
             interpreter.isHeld(FunctionKey.Pattern) -> leds[NumberKey(pattern)] = LedState.Blink
             else -> {
-                // Write mode: the steps that play the selected sound.
-                if (writeMode) {
-                    currentPattern().stepsWith(selectedSlot).forEach { leds[NumberKey(it + 1)] = LedState.On }
-                }
+                // Write mode: the steps that play the selected sound, or, while a note's
+                // length is being set, the steps it spans.
+                if (writeMode) litSteps().forEach { leds[NumberKey(it + 1)] = LedState.On }
                 // Playhead: lights the current step, or darkens it if already lit.
                 if (playStep >= 0) {
                     val key = NumberKey(playStep + 1)
@@ -379,12 +550,23 @@ class DeviceController(
         return leds
     }
 
+    private fun litSteps(): Iterable<Int> {
+        val (index, hold) = heldSteps.entries.lastOrNull()?.toPair() ?: return currentPattern().stepsWith(selectedSlot)
+        val length = currentPattern().noteAt(index, selectedSlot)?.lengthSteps ?: 0
+        if (!hold.showingLength || length == 0) return currentPattern().stepsWith(selectedSlot)
+        return index until minOf(Pattern.STEPS, index + length)
+    }
+
     private companion object {
         const val MIN_BPM = 60
         const val MAX_BPM = 240
         const val PERCENT = 100
         const val LOW_PASS_END = 0.45f
         const val HIGH_PASS_START = 0.55f
+        const val NANOS_PER_MILLI = 1_000_000L
+        const val HOLD_TO_COPY_MS = 400L
+        const val HEX = 16
+        val RETRIGGERS = listOf(1, 2, 3, 4, 6, 8)
 
         fun soundCode(slot: Int, key: Int) = "$slot${key.toString().padStart(2, '0')}"
 

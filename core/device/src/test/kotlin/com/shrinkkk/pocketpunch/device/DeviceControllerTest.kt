@@ -21,7 +21,7 @@ private class FakeAudio : AudioPort {
     var sequencerRunning = false
     var sentTempo = 0f
     var sentSwing = 0f
-    var step = -1
+    var position = -1f
 
     override fun play(slot: Int, playback: Playback) {
         played += Played(slot, playback.start, playback.length, playback.semitones, playback.gain)
@@ -43,13 +43,14 @@ private class FakeAudio : AudioPort {
         sentSwing = amount
     }
 
-    override fun playingStep(): Int = step
+    override fun playingPosition(): Float = position
 }
 
 class DeviceControllerTest {
     private val audio = FakeAudio()
     private val played get() = audio.played
-    private val controller = DeviceController(audio = audio, battery = { 87 }, onChange = {}).apply {
+    private var now = 0L
+    private val controller = DeviceController(audio = audio, battery = { 87 }, onChange = {}, clock = { now }).apply {
         loadSounds(mapOf(1 to MELODIC, 9 to DRUM))
     }
 
@@ -362,7 +363,7 @@ class DeviceControllerTest {
     @Test
     fun playheadIsShownOnKeysAndScreen() {
         tap(FunctionKey.Play)
-        audio.step = 3
+        audio.position = 3f
         controller.tick()
         assertEquals(LedState.On, state.ledFor(NumberKey(4)))
         assertEquals(3, state.lcd.stepMarker)
@@ -373,7 +374,7 @@ class DeviceControllerTest {
         selectSlot(9)
         tap(Write)
         tap(NumberKey(4))
-        audio.step = 3
+        audio.position = 3f
         controller.tick()
         assertEquals(LedState.Off, state.ledFor(NumberKey(4)))
     }
@@ -397,6 +398,167 @@ class DeviceControllerTest {
         tap(Fx)
         controller.knobTurned(Knob.A, 0.5f)
         assertEquals(500, audio.sentPattern.single().playback.start)
+    }
+
+    // Held steps (phase 7)
+
+    private fun holdStep(number: Int, block: () -> Unit) = withHeld(NumberKey(number), block)
+
+    @Test
+    fun holdingALitStepCopiesItAndKeepsIt() {
+        selectSlot(1)
+        tap(Write)
+        tap(NumberKey(1))
+        holdStep(1) {
+            controller.knobTurned(Knob.A, 0.9f) // this step's pitch
+        }
+        holdStep(1) {
+            now += 500
+            controller.tick()
+            assertEquals("CPY", readout)
+        }
+        assertEquals(0.9f, audio.sentPattern.single { it.step == 0 }.playback.semitones / 24 + 0.5f, 1e-4f)
+        tap(NumberKey(5)) // a new step reuses the copied one
+        assertEquals(audio.sentPattern.single { it.step == 0 }.playback, audio.sentPattern.single { it.step == 4 }.playback)
+    }
+
+    @Test
+    fun playingASoundEndsTheCopy() {
+        selectSlot(1)
+        tap(Write)
+        tap(NumberKey(1))
+        holdStep(1) { controller.knobTurned(Knob.A, 0.9f) }
+        holdStep(1) {
+            now += 500
+            controller.tick()
+        }
+        selectSlot(1) // plays slot 1 again: new steps get the sound as it is now
+        tap(NumberKey(2))
+        assertEquals(0f, audio.sentPattern.single { it.step == 1 }.playback.semitones)
+    }
+
+    @Test
+    fun heldMelodicStepKnobBSetsItsLength() {
+        selectSlot(1)
+        tap(Write)
+        tap(NumberKey(3))
+        holdStep(3) {
+            controller.knobTurned(Knob.B, 3f / 15)
+            assertEquals("L 3", readout)
+            assertEquals(listOf(3, 4, 5, 6), NumberKey.all.filter { state.ledFor(it) == LedState.On }.map { it.number })
+        }
+        assertEquals(4, audio.sentPattern.single().gateSteps)
+        assertEquals(LedState.Off, state.ledFor(NumberKey(4))) // back to showing the steps themselves
+    }
+
+    @Test
+    fun fullLengthReadsLF() {
+        selectSlot(1)
+        tap(Write)
+        tap(NumberKey(1))
+        holdStep(1) { controller.knobTurned(Knob.B, 1f) }
+        assertEquals("L F", readout)
+        assertEquals(16, audio.sentPattern.single().gateSteps)
+    }
+
+    @Test
+    fun heldDrumStepKnobAPicksTheSlice() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(2))
+        holdStep(2) { controller.knobTurned(Knob.A, 5f / 15) }
+        assertEquals("906", readout)
+        assertEquals(500, audio.sentPattern.single().playback.start)
+    }
+
+    @Test
+    fun heldDrumStepKnobBDoesNothing() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(2))
+        val before = audio.sentPattern
+        holdStep(2) { controller.knobTurned(Knob.B, 0.1f) }
+        assertEquals(before, audio.sentPattern)
+    }
+
+    @Test
+    fun editingAHeldStepDoesNotRemoveIt() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(2))
+        holdStep(2) { controller.knobTurned(Knob.A, 0f) }
+        assertEquals(1, audio.sentPattern.size)
+    }
+
+    @Test
+    fun heldStepPlusBpmCyclesRetrigger() {
+        selectSlot(9)
+        tap(Write)
+        tap(NumberKey(1))
+        holdStep(1) {
+            tap(Bpm)
+            assertEquals("tr2", readout)
+            tap(Bpm)
+            assertEquals("tr3", readout)
+        }
+        assertEquals(3, audio.sentPattern.single().retrigger)
+        assertEquals(120f, audio.sentTempo)
+    }
+
+    // Recording while playing (phase 8)
+
+    @Test
+    fun liveNotesLandOnTheNearestStep() {
+        selectSlot(9)
+        tap(FunctionKey.Play)
+        audio.position = 4.3f
+        controller.tick()
+        val playedBefore = played.size
+        withHeld(Write) { tap(NumberKey(7)) }
+        assertEquals(4, audio.sentPattern.single().step)
+        assertEquals(600, audio.sentPattern.single().playback.start)
+        assertEquals(playedBefore + 1, played.size) // heard straight away
+        assertFalse(state.lcd.writeMode) // holding write doesn't toggle it
+    }
+
+    @Test
+    fun lateLiveNotesWaitForTheNextStep() {
+        selectSlot(9)
+        tap(FunctionKey.Play)
+        audio.position = 4.7f
+        controller.tick()
+        val playedBefore = played.size
+        withHeld(Write) { tap(NumberKey(7)) }
+        assertEquals(5, audio.sentPattern.single().step)
+        assertEquals(playedBefore, played.size) // the sequencer plays it in a moment
+    }
+
+    @Test
+    fun liveNoteWhileStoppedJustPlays() {
+        selectSlot(9)
+        withHeld(Write) { tap(NumberKey(7)) }
+        assertTrue(audio.sentPattern.isEmpty())
+        assertEquals(600, played.last().start)
+    }
+
+    @Test
+    fun knobMovesWhileHoldingWriteAreRecordedIntoPassingSteps() {
+        selectSlot(1)
+        tap(Write)
+        listOf(3, 4, 5).forEach { tap(NumberKey(it)) }
+        tap(Write)
+        tap(FunctionKey.Play)
+        audio.position = 2f
+        controller.tick()
+        controller.keyDown(Write)
+        controller.knobTurned(Knob.B, 1f) // volume up on step 3
+        audio.position = 3f
+        controller.tick() // still held on step 4
+        controller.keyUp(Write)
+        audio.position = 4f
+        controller.tick() // released: step 5 unchanged
+        val gains = audio.sentPattern.sortedBy { it.step }.map { it.playback.gain }
+        assertEquals(listOf(2f, 2f, 1f), gains)
     }
 
     private companion object {

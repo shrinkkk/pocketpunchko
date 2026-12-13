@@ -10,7 +10,7 @@ internal object PatternCompiler {
             step.notes.mapNotNull { note ->
                 val sound = sounds[note.slot] ?: return@mapNotNull null // slot emptied since entry
                 val playback = Playback.of(note.slot, note.key, sound, note.applyTo(sound.params), masterVolume)
-                ScheduledNote(index, note.slot, playback)
+                ScheduledNote(index, note.slot, playback, note.lengthSteps, note.retrigger)
             }
         }
 }
