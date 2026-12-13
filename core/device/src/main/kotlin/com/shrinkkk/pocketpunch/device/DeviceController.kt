@@ -62,8 +62,6 @@ class DeviceController(
     private var swing = 0f
     private var masterVolume = Playback.UNITY_VOLUME
     private var pattern = 1
-    private var knobA = DeviceUiState.KNOB_CENTRE
-    private var knobB = DeviceUiState.KNOB_CENTRE
     private var readout = ""
     private var bar: LcdBar = LcdBar.Hidden
     private var pulse = 0
@@ -109,10 +107,6 @@ class DeviceController(
     }
 
     fun knobTurned(knob: Knob, value: Float) {
-        when (knob) {
-            Knob.A -> knobA = value
-            Knob.B -> knobB = value
-        }
         interpreter.knobTurned(knob, value).forEach(::handle)
         publish()
     }
@@ -296,6 +290,7 @@ class DeviceController(
         val presets = TempoPreset.entries
         val current = presets.indexOfFirst { it.bpm == bpm }
         bpm = presets[(current + 1) % presets.size].bpm // not on a preset (-1) → first preset
+        audio.setTempo(bpm.toFloat())
         show("$bpm")
     }
 
@@ -327,9 +322,33 @@ class DeviceController(
             pulse = pulse,
         ),
         leds = leds(),
-        knobA = knobA,
-        knobB = knobB,
+        knobA = knobPosition(Knob.A),
+        knobB = knobPosition(Knob.B),
     )
+
+    /**
+     * On-screen knobs aren't physical, so each one shows the stored value of
+     * whatever it controls right now: switching page or sound moves it there.
+     */
+    private fun knobPosition(knob: Knob): Float {
+        if (interpreter.isHeld(FunctionKey.Bpm)) {
+            return if (knob == Knob.A) swing else (bpm - MIN_BPM).toFloat() / (MAX_BPM - MIN_BPM)
+        }
+        val sound = sounds[selectedSlot]
+        val params = sound?.params ?: SoundParams()
+        return when (page) {
+            KnobPage.Tone -> if (knob == Knob.A) params.pitch else params.volume
+            KnobPage.Filter -> if (knob == Knob.A) params.filter else params.resonance
+            KnobPage.Trim -> {
+                val slice = sound?.slices?.getOrNull(lastKey[selectedSlot] - 1)
+                when {
+                    sound == null || slice == null -> if (knob == Knob.A) params.trimStart else params.trimLength
+                    knob == Knob.A -> slice.start.toFloat() / sound.lengthFrames
+                    else -> slice.length.toFloat() / (sound.lengthFrames - slice.start)
+                }
+            }
+        }
+    }
 
     private fun leds(): Map<DeviceKey, LedState> {
         val leds = HashMap<DeviceKey, LedState>()

@@ -17,10 +17,10 @@ private data class Played(val slot: Int, val start: Int, val length: Int, val se
 /** Records what the controller asks of the engine. */
 private class FakeAudio : AudioPort {
     val played = mutableListOf<Played>()
-    var pattern: List<ScheduledNote> = emptyList()
-    var playing = false
-    var tempo = 0f
-    var swing = 0f
+    var sentPattern: List<ScheduledNote> = emptyList()
+    var sequencerRunning = false
+    var sentTempo = 0f
+    var sentSwing = 0f
     var step = -1
 
     override fun play(slot: Int, playback: Playback) {
@@ -28,19 +28,19 @@ private class FakeAudio : AudioPort {
     }
 
     override fun setPattern(notes: List<ScheduledNote>) {
-        pattern = notes
+        sentPattern = notes
     }
 
     override fun setPlaying(playing: Boolean) {
-        this.playing = playing
+        sequencerRunning = playing
     }
 
     override fun setTempo(bpm: Float) {
-        tempo = bpm
+        sentTempo = bpm
     }
 
     override fun setSwing(amount: Float) {
-        swing = amount
+        sentSwing = amount
     }
 
     override fun playingStep(): Int = step
@@ -174,6 +174,40 @@ class DeviceControllerTest {
     }
 
     @Test
+    fun eachKnobPageRemembersItsOwnPosition() {
+        tap(Fx) // filter
+        controller.knobTurned(Knob.A, 0.8f)
+        tap(Fx) // trim
+        assertEquals(0f, state.knobA) // trim start untouched
+        controller.knobTurned(Knob.A, 0.3f)
+        tap(Fx) // tone
+        assertEquals(0.5f, state.knobA)
+        tap(Fx) // filter again
+        assertEquals(0.8f, state.knobA)
+        tap(Fx) // trim again
+        assertEquals(0.3f, state.knobA)
+    }
+
+    @Test
+    fun knobsFollowTheSelectedSound() {
+        controller.knobTurned(Knob.A, 0.9f) // slot 1 pitch
+        selectSlot(9)
+        assertEquals(0.5f, state.knobA)
+        selectSlot(1)
+        assertEquals(0.9f, state.knobA)
+    }
+
+    @Test
+    fun holdingBpmShowsSwingAndTempoOnTheKnobs() {
+        controller.keyDown(Bpm)
+        controller.knobTurned(Knob.A, 0.25f)
+        assertEquals(0.25f, state.knobA)
+        assertEquals(1f / 3, state.knobB, 1e-6f) // 120 bpm on a 60–240 range
+        controller.keyUp(Bpm)
+        assertEquals(0.5f, state.knobA) // back to the tone page's pitch
+    }
+
+    @Test
     fun filterKnobRunsLowPassToNoneToHighPass() {
         tap(Fx)
         controller.knobTurned(Knob.A, 0.1f)
@@ -265,8 +299,8 @@ class DeviceControllerTest {
         tap(Write)
         tap(NumberKey(1))
         tap(NumberKey(5))
-        assertEquals(listOf(0, 4), audio.pattern.map { it.step })
-        assertTrue(audio.pattern.all { it.slot == 9 && it.playback.start == 200 })
+        assertEquals(listOf(0, 4), audio.sentPattern.map { it.step })
+        assertTrue(audio.sentPattern.all { it.slot == 9 && it.playback.start == 200 })
     }
 
     @Test
@@ -283,7 +317,7 @@ class DeviceControllerTest {
         tap(Write)
         tap(NumberKey(1))
         tap(NumberKey(1))
-        assertTrue(audio.pattern.isEmpty())
+        assertTrue(audio.sentPattern.isEmpty())
     }
 
     @Test
@@ -293,7 +327,7 @@ class DeviceControllerTest {
         tap(NumberKey(1))
         selectSlot(9)
         tap(NumberKey(1))
-        assertEquals(listOf(1, 9), audio.pattern.map { it.slot })
+        assertEquals(listOf(1, 9), audio.sentPattern.map { it.slot })
     }
 
     @Test
@@ -304,7 +338,7 @@ class DeviceControllerTest {
         tap(NumberKey(1))
         tap(Write)
         controller.knobTurned(Knob.A, 0.5f) // back to centre for later notes
-        assertEquals(12f, audio.pattern.single().playback.semitones)
+        assertEquals(12f, audio.sentPattern.single().playback.semitones)
     }
 
     @Test
@@ -319,10 +353,10 @@ class DeviceControllerTest {
     @Test
     fun playStartsAndStopsTheSequencer() {
         tap(FunctionKey.Play)
-        assertTrue(audio.playing)
+        assertTrue(audio.sequencerRunning)
         assertTrue(state.lcd.playing)
         tap(FunctionKey.Play)
-        assertFalse(audio.playing)
+        assertFalse(audio.sequencerRunning)
     }
 
     @Test
@@ -346,11 +380,11 @@ class DeviceControllerTest {
 
     @Test
     fun tempoAndSwingReachTheSequencer() {
-        assertEquals(120f, audio.tempo)
+        assertEquals(120f, audio.sentTempo)
         tap(Bpm)
-        assertEquals(140f, audio.tempo)
+        assertEquals(140f, audio.sentTempo)
         withHeld(Bpm) { controller.knobTurned(Knob.A, 0.4f) }
-        assertEquals(0.4f, audio.swing)
+        assertEquals(0.4f, audio.sentSwing)
     }
 
     @Test
@@ -362,7 +396,7 @@ class DeviceControllerTest {
         tap(Fx)
         tap(Fx)
         controller.knobTurned(Knob.A, 0.5f)
-        assertEquals(500, audio.pattern.single().playback.start)
+        assertEquals(500, audio.sentPattern.single().playback.start)
     }
 
     private companion object {
