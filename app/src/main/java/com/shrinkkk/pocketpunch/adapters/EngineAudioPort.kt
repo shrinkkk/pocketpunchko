@@ -6,7 +6,7 @@ import com.shrinkkk.pocketpunch.device.ScheduledNote
 import com.shrinkkk.pocketpunch.engine.AudioEngine
 import com.shrinkkk.pocketpunch.engine.SequencedNote
 
-/** Connects the device to the native engine, which numbers slots from 0. */
+/** Connects the device to the native engine, which numbers slots and patterns from 0. */
 class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
     override fun play(slot: Int, playback: Playback) {
         engine.trigger(
@@ -21,8 +21,9 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
         )
     }
 
-    override fun setPattern(notes: List<ScheduledNote>) {
+    override fun setPattern(pattern: Int, notes: List<ScheduledNote>) {
         engine.setPattern(
+            pattern - 1,
             notes.map {
                 SequencedNote(
                     step = it.step,
@@ -40,6 +41,12 @@ class EngineAudioPort(private val engine: AudioEngine) : AudioPort {
             },
         )
     }
+
+    override fun setChain(patterns: List<Int>) {
+        engine.setChain(patterns.map { it - 1 })
+    }
+
+    override fun playingPattern(): Int = engine.playingPattern() + 1 // -1 (stopped) becomes 0
 
     override fun setPlaying(playing: Boolean) {
         engine.setPlaying(playing)
