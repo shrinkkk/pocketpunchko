@@ -46,9 +46,10 @@ class AudioEngine : AutoCloseable {
         choke,
     )
 
-    /** Replaces the pattern the sequencer plays; takes effect from the next step. */
-    fun setPattern(notes: List<SequencedNote>): Boolean = nativeSetPattern(
+    /** Replaces pattern [index] (0..15); takes effect from its next step. */
+    fun setPattern(index: Int, notes: List<SequencedNote>): Boolean = nativeSetPattern(
         requireHandle(),
+        index,
         IntArray(notes.size) { notes[it].step },
         IntArray(notes.size) { notes[it].slot },
         IntArray(notes.size) { notes[it].startFrame },
@@ -62,7 +63,16 @@ class AudioEngine : AutoCloseable {
         IntArray(notes.size) { notes[it].choke },
     )
 
-    /** Starting always begins at step 1. */
+    /**
+     * The order patterns (0..15) play in, one bar each, looping; up to 128. While
+     * playing, the new order starts when the current bar ends.
+     */
+    fun setChain(patterns: List<Int>): Boolean = nativeSetChain(requireHandle(), patterns.toIntArray())
+
+    /** The pattern now playing (0..15), or -1 when stopped. */
+    fun playingPattern(): Int = nativePlayingPattern(requireHandle())
+
+    /** Starting always begins at step 1 of the chain's first pattern. */
     fun setPlaying(playing: Boolean): Boolean = nativeSetPlaying(requireHandle(), playing)
 
     fun setTempo(bpm: Float): Boolean = nativeSetTempo(requireHandle(), bpm)
@@ -117,6 +127,7 @@ class AudioEngine : AutoCloseable {
 
     private external fun nativeSetPattern(
         handle: Long,
+        index: Int,
         steps: IntArray,
         slots: IntArray,
         starts: IntArray,
@@ -129,6 +140,10 @@ class AudioEngine : AutoCloseable {
         retriggers: IntArray,
         chokes: IntArray,
     ): Boolean
+
+    private external fun nativeSetChain(handle: Long, patterns: IntArray): Boolean
+
+    private external fun nativePlayingPattern(handle: Long): Int
 
     private external fun nativeSetPlaying(handle: Long, playing: Boolean): Boolean
 

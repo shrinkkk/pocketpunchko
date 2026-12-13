@@ -1,5 +1,6 @@
 #include <jni.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -84,7 +85,7 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeTrigger(JNIEnv*, jobject,
  */
 JNIEXPORT jboolean JNICALL
 Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
-    JNIEnv* env, jobject, jlong handle, jintArray steps, jintArray slots, jintArray starts,
+    JNIEnv* env, jobject, jlong handle, jint index, jintArray steps, jintArray slots, jintArray starts,
     jintArray lengths, jfloatArray semitones, jfloatArray gains, jfloatArray filters,
     jfloatArray resonances, jintArray gateSteps, jintArray retriggers, jintArray chokes) {
     const jsize count = env->GetArrayLength(steps);
@@ -121,7 +122,26 @@ Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetPattern(
         note.retrigger = hits[i];
         note.choke = choke[i];
     }
-    return fromHandle(handle)->engine.setPattern(std::move(pattern)) ? JNI_TRUE : JNI_FALSE;
+    return fromHandle(handle)->engine.setPattern(index, std::move(pattern)) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Pattern indexes (0..15) in playing order; extra entries past the maximum are ignored. */
+JNIEXPORT jboolean JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativeSetChain(JNIEnv* env, jobject, jlong handle,
+                                                                 jintArray patterns) {
+    const jsize count = std::min<jsize>(env->GetArrayLength(patterns), pocketpunch::kMaxChainLength);
+    std::vector<jint> order(static_cast<size_t>(count));
+    env->GetIntArrayRegion(patterns, 0, count, order.data());
+    auto chain = std::make_unique<pocketpunch::ChainData>();
+    chain->length = count;
+    for (jsize i = 0; i < count; ++i) chain->patterns[static_cast<size_t>(i)] = static_cast<int8_t>(order[i]);
+    return fromHandle(handle)->engine.setChain(std::move(chain)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_shrinkkk_pocketpunch_engine_AudioEngine_nativePlayingPattern(JNIEnv*, jobject,
+                                                                       jlong handle) {
+    return fromHandle(handle)->engine.playingPattern();
 }
 
 JNIEXPORT jboolean JNICALL

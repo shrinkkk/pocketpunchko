@@ -22,12 +22,12 @@ int32_t Sequencer::framesUntilNextStep() const {
     return std::max(0, static_cast<int32_t>(std::ceil(untilNext_)));
 }
 
-const StepNotes* Sequencer::takeDueStep() {
+int32_t Sequencer::takeDueStep() {
     current_ = next_;
     currentInterval_ = stepInterval(current_);
     untilNext_ += currentInterval_;
     next_ = (current_ + 1) % kStepCount;
-    return pattern_ != nullptr ? &pattern_->steps[static_cast<size_t>(current_)] : nullptr;
+    return current_;
 }
 
 void Sequencer::advance(int32_t frames) {

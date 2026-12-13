@@ -74,7 +74,7 @@ std::vector<float> renderPattern(std::vector<float> sample, TriggerParams note, 
     auto pattern = std::make_unique<PatternData>();
     pattern->steps[0].count = 1;
     pattern->steps[0].notes[0] = note;
-    engine.setPattern(std::move(pattern));
+    engine.setPattern(0, std::move(pattern));
     engine.setTempo(120.0f);
     engine.setPlaying(true);
     std::vector<float> out(static_cast<size_t>(frames));
@@ -150,7 +150,7 @@ std::vector<float> twoNotesOnOneSlot(int32_t chokeA, int32_t chokeB) {
     pattern->steps[0].count = 2;
     pattern->steps[0].notes[0].choke = chokeA;
     pattern->steps[0].notes[1].choke = chokeB;
-    engine.setPattern(std::move(pattern));
+    engine.setPattern(0, std::move(pattern));
     engine.setPlaying(true);
     std::vector<float> out(2000);
     engine.render(out.data(), 2000);
@@ -177,11 +177,111 @@ void eightSoundsPlayAtOnce() {
     auto pattern = std::make_unique<PatternData>();
     pattern->steps[0].count = kMaxNotesPerStep;
     for (int32_t i = 0; i < kMaxNotesPerStep; ++i) pattern->steps[0].notes[static_cast<size_t>(i)].choke = 100 + i;
-    engine.setPattern(std::move(pattern));
+    engine.setPattern(0, std::move(pattern));
     engine.setPlaying(true);
     std::vector<float> out(2000);
     engine.render(out.data(), 2000);
     check(std::fabs(out[1500] - 0.8f) < 0.01f, "eight layered notes all sound");
+}
+
+constexpr int32_t kBarAt120 = kStepAt120 * kStepCount;
+
+/** Pattern [index] plays one short note on step 1 at [gain], so each bar can be identified. */
+void putMarker(Engine& engine, int32_t index, float gain) {
+    auto pattern = std::make_unique<PatternData>();
+    pattern->steps[0].count = 1;
+    pattern->steps[0].notes[0].gain = gain;
+    pattern->steps[0].notes[0].gateSteps = 1;
+    engine.setPattern(index, std::move(pattern));
+}
+
+std::unique_ptr<ChainData> chainOf(std::initializer_list<int8_t> patterns) {
+    auto chain = std::make_unique<ChainData>();
+    for (int8_t pattern : patterns) chain->patterns[static_cast<size_t>(chain->length++)] = pattern;
+    return chain;
+}
+
+/** An engine with a flat 1.0 sample in slot 0 and three marker patterns (gains 0.1, 0.2, 0.3). */
+std::unique_ptr<Engine> markerEngine() {
+    auto engine = std::make_unique<Engine>();
+    engine->prepare(kRate);
+    auto audio = std::make_unique<Sample>();
+    audio->frames.assign(static_cast<size_t>(kBarAt120), 1.0f);
+    audio->sampleRate = kRate;
+    engine->setSample(0, std::move(audio));
+    putMarker(*engine, 0, 0.1f);
+    putMarker(*engine, 1, 0.2f);
+    putMarker(*engine, 2, 0.3f);
+    engine->setTempo(120.0f);
+    return engine;
+}
+
+/** Level 1000 frames into each of the next [bars] bars. */
+std::vector<float> barLevels(Engine& engine, int bars, std::function<void(int)> beforeBar = {}) {
+    std::vector<float> levels;
+    std::vector<float> out(static_cast<size_t>(kBarAt120));
+    for (int bar = 0; bar < bars; ++bar) {
+        if (beforeBar) beforeBar(bar);
+        for (int32_t at = 0; at < kBarAt120; at += 192) engine.render(out.data() + at, std::min(192, kBarAt120 - at));
+        levels.push_back(out[1000]);
+    }
+    return levels;
+}
+
+bool near(const std::vector<float>& actual, std::initializer_list<float> expected) {
+    if (actual.size() != expected.size()) return false;
+    size_t i = 0;
+    for (float value : expected) {
+        if (std::fabs(actual[i++] - value) > 0.01f) return false;
+    }
+    return true;
+}
+
+void chainPlaysPatternsInOrderAndLoops() {
+    auto engine = markerEngine();
+    engine->setChain(chainOf({0, 0, 2}));
+    engine->setPlaying(true);
+    check(near(barLevels(*engine, 4), {0.1f, 0.1f, 0.3f, 0.1f}), "chain 1,1,3 plays in order, then loops");
+}
+
+void withoutAChainPatternOnePlays() {
+    auto engine = markerEngine();
+    engine->setPlaying(true);
+    check(near(barLevels(*engine, 2), {0.1f, 0.1f}), "no chain: pattern 1 repeats");
+}
+
+void aNewChainWaitsForTheEndOfTheBar() {
+    auto engine = markerEngine();
+    engine->setPlaying(true);
+    const auto levels = barLevels(*engine, 3, [&](int bar) {
+        if (bar == 0) {
+            // Switch partway through the first bar: it must finish first.
+            std::vector<float> scratch(3000);
+            engine->render(scratch.data(), 3000);
+            engine->setChain(chainOf({1}));
+        }
+    });
+    check(engine->playingPattern() == 1, "the new pattern is playing after the bar ends");
+    check(std::fabs(levels[1] - 0.2f) < 0.01f, "the next bar plays the new pattern");
+}
+
+void editingAPatternTakesEffectStraightAway() {
+    auto engine = markerEngine();
+    engine->setPlaying(true);
+    const auto levels = barLevels(*engine, 2, [&](int bar) {
+        if (bar == 1) putMarker(*engine, 0, 0.5f);
+    });
+    check(near(levels, {0.1f, 0.5f}), "a replaced pattern plays from its next step");
+}
+
+void stoppingReportsNoPattern() {
+    auto engine = markerEngine();
+    engine->setPlaying(true);
+    barLevels(*engine, 1);
+    engine->setPlaying(false);
+    std::vector<float> out(192);
+    engine->render(out.data(), 192);
+    check(engine->playingPattern() == -1, "stopped: no pattern playing");
 }
 
 void playheadReportsProgressThroughTheStep() {
@@ -203,6 +303,11 @@ int main() {
     notesWithTheSameChokeCutEachOther();
     notesWithDifferentChokesLayer();
     eightSoundsPlayAtOnce();
+    chainPlaysPatternsInOrderAndLoops();
+    withoutAChainPatternOnePlays();
+    aNewChainWaitsForTheEndOfTheBar();
+    editingAPatternTakesEffectStraightAway();
+    stoppingReportsNoPattern();
     std::printf(failures == 0 ? "All engine tests passed\n" : "%d engine test(s) failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -15,10 +15,13 @@ Engine::~Engine() {
     while (commands_.pop(command)) {
         delete command.sample;
         delete command.pattern;
+        delete command.chain;
     }
     collectGarbage();
     for (Sample* sample : slots_) delete sample;
-    delete pattern_;
+    for (PatternData* pattern : bank_) delete pattern;
+    delete chain_;
+    delete pendingChain_;
 }
 
 void Engine::prepare(int32_t outputRate) {
@@ -72,13 +75,28 @@ bool Engine::trigger(const TriggerParams& params) {
     return send(command);
 }
 
-bool Engine::setPattern(std::unique_ptr<PatternData> pattern) {
-    if (!pattern) return false;
+bool Engine::setPattern(int32_t index, std::unique_ptr<PatternData> pattern) {
+    if (!pattern || index < 0 || index >= kPatternCount) return false;
     Command command;
     command.type = CommandType::SetPattern;
+    command.slot = index;
     command.pattern = pattern.get();
     if (!send(command)) return false;
     (void)pattern.release();  // the audio thread owns it now
+    return true;
+}
+
+bool Engine::setChain(std::unique_ptr<ChainData> chain) {
+    if (!chain || chain->length < 1 || chain->length > kMaxChainLength) return false;
+    for (int32_t i = 0; i < chain->length; ++i) {
+        const int32_t pattern = chain->patterns[static_cast<size_t>(i)];
+        if (pattern < 0 || pattern >= kPatternCount) return false;
+    }
+    Command command;
+    command.type = CommandType::SetChain;
+    command.chain = chain.get();
+    if (!send(command)) return false;
+    (void)chain.release();  // the audio thread owns it now
     return true;
 }
 
@@ -114,6 +132,7 @@ void Engine::collectGarbage() {
     while (retired_.pop(item)) {
         delete item.sample;
         delete item.pattern;
+        delete item.chain;
     }
 }
 
@@ -122,15 +141,24 @@ void Engine::retire(const Retired& item) {
     if (!retired_.push(item)) {
         delete item.sample;
         delete item.pattern;
+        delete item.chain;
     }
 }
 
 void Engine::startStep() {
-    const StepNotes* step = sequencer_.takeDueStep();
+    const int32_t index = sequencer_.takeDueStep();
     pendingCount_ = 0;  // hits are spread within one step, so any left over are dropped
-    if (step == nullptr) return;
-    for (int32_t i = 0; i < step->count; ++i) {
-        TriggerParams params = step->notes[static_cast<size_t>(i)];
+    if (index == 0) {
+        if (!firstBar_) advanceChain();
+        firstBar_ = false;
+    }
+    const int32_t patternIndex = currentPatternIndex();
+    playingPattern_.store(patternIndex, std::memory_order_relaxed);
+    const PatternData* pattern = bank_[static_cast<size_t>(patternIndex)];
+    if (pattern == nullptr) return;
+    const StepNotes& step = pattern->steps[static_cast<size_t>(index)];
+    for (int32_t i = 0; i < step.count; ++i) {
+        TriggerParams params = step.notes[static_cast<size_t>(i)];
         if (params.gateSteps > 0) {
             params.gateFrames = static_cast<int32_t>(params.gateSteps * sequencer_.baseStepFrames());
         }
@@ -141,6 +169,22 @@ void Engine::startStep() {
             pending_[static_cast<size_t>(pendingCount_++)] = {spacing * hit, params};
         }
     }
+}
+
+/** Called as a new bar starts: a waiting chain takes over, else the chain moves on. */
+void Engine::advanceChain() {
+    if (pendingChain_ != nullptr) {
+        if (chain_ != nullptr) retire({.chain = chain_});
+        chain_ = pendingChain_;
+        pendingChain_ = nullptr;
+        chainPosition_ = 0;
+    } else if (chain_ != nullptr) {
+        chainPosition_ = (chainPosition_ + 1) % chain_->length;
+    }
+}
+
+int32_t Engine::currentPatternIndex() const {
+    return chain_ != nullptr ? chain_->patterns[static_cast<size_t>(chainPosition_)] : 0;
 }
 
 void Engine::fireDueHits() {
@@ -186,15 +230,37 @@ void Engine::handle(const Command& command) {
         case CommandType::Trigger:
             triggerNote(command.trigger);
             break;
-        case CommandType::SetPattern:
-            if (pattern_ != nullptr) retire({.pattern = pattern_});
-            pattern_ = command.pattern;
-            sequencer_.setPattern(pattern_);
+        case CommandType::SetPattern: {
+            PatternData*& entry = bank_[static_cast<size_t>(command.slot)];
+            if (entry != nullptr) retire({.pattern = entry});
+            entry = command.pattern;
+            break;
+        }
+        case CommandType::SetChain:
+            if (sequencer_.playing()) {
+                if (pendingChain_ != nullptr) retire({.chain = pendingChain_});
+                pendingChain_ = command.chain;
+            } else {
+                if (chain_ != nullptr) retire({.chain = chain_});
+                chain_ = command.chain;
+                chainPosition_ = 0;
+            }
             break;
         case CommandType::SetPlaying: {
             const bool playing = command.value > 0.5f;
             sequencer_.setPlaying(playing);
             pendingCount_ = 0;
+            if (playing) {
+                if (pendingChain_ != nullptr) {
+                    if (chain_ != nullptr) retire({.chain = chain_});
+                    chain_ = pendingChain_;
+                    pendingChain_ = nullptr;
+                }
+                chainPosition_ = 0;
+                firstBar_ = true;
+            } else {
+                playingPattern_.store(-1, std::memory_order_relaxed);
+            }
             break;
         }
         case CommandType::SetTempo:

@@ -6,6 +6,7 @@
 
 namespace pocketpunch {
 struct PatternData;
+struct ChainData;
 }  // namespace pocketpunch
 
 namespace pocketpunch {
@@ -30,14 +31,15 @@ struct TriggerParams {
     int32_t chokeId() const { return choke >= 0 ? choke : slot; }
 };
 
-enum class CommandType : uint8_t { SetSample, Trigger, SetPattern, SetPlaying, SetTempo, SetSwing };
+enum class CommandType : uint8_t { SetSample, Trigger, SetPattern, SetChain, SetPlaying, SetTempo, SetSwing };
 
 /** A message from the control thread to the audio thread. */
 struct Command {
     CommandType type = CommandType::Trigger;
-    int32_t slot = 0;
+    int32_t slot = 0;                 // SetSample: slot; SetPattern: pattern index
     Sample* sample = nullptr;         // SetSample: ownership passes to the audio thread
     PatternData* pattern = nullptr;   // SetPattern: likewise
+    ChainData* chain = nullptr;       // SetChain: likewise
     float value = 0.0f;               // SetPlaying (0/1), SetTempo (bpm), SetSwing (0..1)
     TriggerParams trigger;
 };
@@ -46,6 +48,7 @@ struct Command {
 struct Retired {
     Sample* sample = nullptr;
     PatternData* pattern = nullptr;
+    ChainData* chain = nullptr;
 };
 
 }  // namespace pocketpunch

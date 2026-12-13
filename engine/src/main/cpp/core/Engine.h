@@ -37,7 +37,13 @@ public:
     // Each returns false if its argument is invalid or the command queue is full.
     bool setSample(int32_t slot, std::unique_ptr<Sample> sample);
     bool trigger(const TriggerParams& params);
-    bool setPattern(std::unique_ptr<PatternData> pattern);
+    /** Replaces one of the 16 patterns; takes effect from its next step. */
+    bool setPattern(int32_t index, std::unique_ptr<PatternData> pattern);
+    /**
+     * Sets the order patterns play in. While playing, the new chain starts when
+     * the current bar ends; while stopped, it starts with the next play.
+     */
+    bool setChain(std::unique_ptr<ChainData> chain);
     bool setPlaying(bool playing);
     bool setTempo(float bpm);
     bool setSwing(float amount);
@@ -47,6 +53,8 @@ public:
      * halfway through step 5), or -1 when stopped. Safe from any thread.
      */
     float playingPosition() const { return playingPosition_.load(std::memory_order_relaxed); }
+    /** The pattern now playing (0..15), or -1 when stopped. Safe from any thread. */
+    int32_t playingPattern() const { return playingPattern_.load(std::memory_order_relaxed); }
 
 private:
     bool send(const Command& command);
@@ -55,6 +63,8 @@ private:
     void retire(const Retired& item);
     void triggerNote(const TriggerParams& params);
     void startStep();
+    void advanceChain();
+    int32_t currentPatternIndex() const;
     void fireDueHits();
     int32_t framesUntilNextHit() const;
     void advanceHits(int32_t frames);
@@ -72,12 +82,18 @@ private:
     SpscQueue<Command, 256> commands_;
     SpscQueue<Retired, 64> retired_;
     std::array<Sample*, kSlotCount> slots_{};  // owned by the audio thread
-    PatternData* pattern_ = nullptr;          // owned by the audio thread
+    // Owned by the audio thread.
+    std::array<PatternData*, kPatternCount> bank_{};
+    ChainData* chain_ = nullptr;         // null plays pattern 1 on its own
+    ChainData* pendingChain_ = nullptr;  // waits for the end of the bar
+    int32_t chainPosition_ = 0;
+    bool firstBar_ = true;
     VoicePool voices_;
     Sequencer sequencer_;
     std::array<PendingHit, kMaxPendingHits> pending_{};
     int32_t pendingCount_ = 0;
     std::atomic<float> playingPosition_{-1.0f};
+    std::atomic<int32_t> playingPattern_{-1};
 };
 
 }  // namespace pocketpunch
