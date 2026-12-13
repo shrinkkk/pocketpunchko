@@ -77,7 +77,8 @@ class DeviceController(
     private var chain = listOf(1)
 
     /** Drum slots play several of their sounds at once (on), or one at a time like the device. */
-    private var drumLayering = true
+    var drumLayering = true
+        private set
 
     /** Write mode: steps being held, by index, in the order pressed. */
     private val heldSteps = LinkedHashMap<Int, StepHold>()
@@ -104,6 +105,51 @@ class DeviceController(
         markAllPatternsDirty()
         audio.setTempo(bpm.toFloat())
         audio.setSwing(swing)
+        showSelected()
+        publish()
+    }
+
+    /** Everything worth saving. */
+    fun snapshot(): DeviceSnapshot = DeviceSnapshot(
+        sounds = sounds,
+        patterns = patterns.toList(),
+        chain = chain,
+        bpm = bpm,
+        swing = swing,
+        masterVolume = masterVolume,
+        selectedSlot = selectedSlot,
+        lastKeys = Slots.all.map { lastKey[it] },
+        page = page,
+        drumLayering = drumLayering,
+    )
+
+    /** Puts a saved device back, stopped. Out-of-range values are clamped rather than trusted. */
+    fun restore(saved: DeviceSnapshot) {
+        if (playing) {
+            playing = false
+            audio.setPlaying(false)
+            playStep = -1
+        }
+        sounds = saved.sounds.filterKeys { it in Slots.all }
+        saved.patterns.take(Pattern.COUNT).forEachIndexed { index, restored -> patterns[index] = restored }
+        chain = saved.chain.filter { it in 1..Pattern.COUNT }.take(MAX_CHAIN).ifEmpty { listOf(1) }
+        pattern = chain.first()
+        bpm = saved.bpm.coerceIn(MIN_BPM, MAX_BPM)
+        swing = saved.swing.coerceIn(0f, 1f)
+        masterVolume = saved.masterVolume.coerceIn(1, Slots.KEYS)
+        selectedSlot = saved.selectedSlot.coerceIn(1, Slots.COUNT)
+        saved.lastKeys.take(Slots.COUNT).forEachIndexed { index, key ->
+            lastKey[index + 1] = key.coerceIn(1, Slots.KEYS)
+        }
+        page = saved.page
+        drumLayering = saved.drumLayering
+        writeMode = false
+        heldSteps.clear()
+        copiedNote = null
+        markAllPatternsDirty()
+        audio.setTempo(bpm.toFloat())
+        audio.setSwing(swing)
+        audio.setChain(chain)
         showSelected()
         publish()
     }

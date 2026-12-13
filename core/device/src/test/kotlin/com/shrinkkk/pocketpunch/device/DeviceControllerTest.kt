@@ -734,6 +734,46 @@ class DeviceControllerTest {
         controller.keyUp(FunctionKey.Pattern)
     }
 
+    // Saving (phase 10)
+
+    @Test
+    fun aRestoredControllerMatchesTheSavedOne() {
+        selectSlot(9)
+        tap(NumberKey(4))
+        enterStep(1)
+        pickPatterns(2, 1)
+        tap(Bpm)
+        tap(Fx)
+        controller.knobTurned(Knob.A, 0.2f)
+        val saved = controller.snapshot()
+
+        val otherAudio = FakeAudio()
+        val restored = DeviceController(audio = otherAudio, battery = { 0 }, onChange = {})
+        restored.restore(saved)
+        assertEquals(saved, restored.snapshot())
+        assertEquals(audio.sentPatterns[1], otherAudio.sentPatterns[1])
+        assertEquals(listOf(2, 1), otherAudio.sentChain)
+        assertEquals(140f, otherAudio.sentTempo)
+    }
+
+    @Test
+    fun restoringStopsPlayback() {
+        tap(FunctionKey.Play)
+        controller.restore(controller.snapshot())
+        assertFalse(audio.sequencerRunning)
+        assertFalse(state.lcd.playing)
+    }
+
+    @Test
+    fun restoringClampsNonsense() {
+        val nonsense = controller.snapshot().copy(bpm = 9999, selectedSlot = 40, chain = listOf(0, 99))
+        controller.restore(nonsense)
+        val clean = controller.snapshot()
+        assertEquals(240, clean.bpm)
+        assertEquals(16, clean.selectedSlot)
+        assertEquals(listOf(1), clean.chain)
+    }
+
     private companion object {
         val MELODIC = SlotSound(lengthFrames = 1000)
         val DRUM = SlotSound(lengthFrames = 1600, slices = List(16) { Slice(it * 100, 100) })
